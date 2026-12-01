@@ -15,6 +15,8 @@ import (
 	"strings"
 )
 
+const VLLMProvider = "vllm"
+
 type Config struct {
 	Models []Model `json:"models"`
 }
@@ -112,8 +114,8 @@ func (m Model) validate() error {
 	if m.OllamaChat != nil && (m.Provider != "ollama" || m.Role != "chat" || !m.OllamaChat.valid()) {
 		return errors.New("invalid Ollama chat settings")
 	}
-	if m.Role == "decision" && m.Provider != "ollama" {
-		return errors.New("decision profiles require local Ollama")
+	if m.Role == "decision" && m.Provider != "ollama" && m.Provider != VLLMProvider {
+		return errors.New("decision profiles require Ollama or vLLM")
 	}
 	if m.Provider == BGEProvider {
 		if _, err := socketPath(m.BaseURL); err != nil {
@@ -151,15 +153,24 @@ func (m Model) validate() error {
 		if !digestPattern.MatchString(m.Digest) || m.Revision != "" || m.KeyEnv != "" || strings.HasSuffix(tag, ":cloud") || strings.HasSuffix(tag, "-cloud") {
 			return errors.New("Ollama requires a local model with a full SHA-256 digest")
 		}
-	case "openai-compatible":
+	case "openai-compatible", VLLMProvider:
 		if u.Scheme != "https" && u.Scheme != "http" {
 			return errors.New("compatible provider requires HTTP or HTTPS")
 		}
-		if m.Revision == "" || strings.TrimSpace(m.Revision) != m.Revision || len(m.Revision) > 200 || strings.ContainsAny(m.Revision, "\r\n") || m.Digest != "" {
-			return errors.New("compatible provider requires an explicit revision")
+		if m.Provider == VLLMProvider && !strings.HasSuffix(strings.TrimRight(u.EscapedPath(), "/"), "/v1") {
+			return errors.New("vLLM requires a base URL ending in /v1")
 		}
 		if m.KeyEnv != "" && !envPattern.MatchString(m.KeyEnv) {
 			return errors.New("invalid credential environment variable name")
+		}
+		if m.Role == "decision" {
+			if !digestPattern.MatchString(m.Digest) || m.Revision != "" {
+				return errors.New("vLLM decision profiles require a full SHA-256 digest")
+			}
+			return nil
+		}
+		if m.Revision == "" || strings.TrimSpace(m.Revision) != m.Revision || len(m.Revision) > 200 || strings.ContainsAny(m.Revision, "\r\n") || m.Digest != "" {
+			return errors.New("compatible provider requires an explicit revision")
 		}
 	default:
 		return errors.New("unsupported provider")

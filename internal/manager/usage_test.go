@@ -18,6 +18,8 @@ func TestProviderUsageInHistory(t *testing.T) {
 		name, provider, role, path, response, want string
 	}{
 		{"ollama-chat", "ollama", "chat", "/api/chat", `{"done":true,"done_reason":"stop","message":{"role":"assistant","content":"hello"},"prompt_eval_count":24,"eval_count":0}`, `{"input_tokens":24,"output_tokens":0}`},
+		{"vllm-chat", "vllm", "chat", "/v1/chat/completions", `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"yes"}}],"usage":{"prompt_tokens":12,"completion_tokens":2}}`, `{"input_tokens":12,"output_tokens":2}`},
+		{"vllm-embed", "vllm", "embeddings", "/v1/embeddings", `{"data":[{"index":0,"embedding":[1]}],"usage":{"prompt_tokens":5}}`, `{"input_tokens":5}`},
 		{"external-chat", "openai-compatible", "chat", "/v1/chat/completions", `{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":"hello"}}],"usage":{"prompt_tokens":14,"completion_tokens":3,"total_tokens":17}}`, `{"input_tokens":14,"output_tokens":3}`},
 		{"external-partial", "openai-compatible", "chat", "/v1/chat/completions", `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"hello"}}],"usage":{"prompt_tokens":"malformed","completion_tokens":3}}`, `{"output_tokens":3}`},
 		{"external-missing", "openai-compatible", "chat", "/v1/chat/completions", `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"hello"}}],"usage":{"total_tokens":12}}`, `{}`},
@@ -38,7 +40,7 @@ func TestProviderUsageInHistory(t *testing.T) {
 			}))
 			defer server.Close()
 			model := fixture(server.URL, tc.role)
-			if tc.provider == "openai-compatible" {
+			if tc.provider != "ollama" {
 				model.Provider, model.BaseURL, model.Revision, model.Digest = tc.provider, server.URL+"/v1", "test-revision", ""
 			}
 			var calls []history.Call
