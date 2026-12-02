@@ -193,3 +193,34 @@ func TestDecisionStatusUsesOllamaMetadata(t *testing.T) {
 		t.Fatalf("got %d %s, %d upstream calls", w.Code, w.Body, calls)
 	}
 }
+
+func TestVLLMInventoryListsServedNameOnly(t *testing.T) {
+	t.Setenv("VLLM_STATUS_KEY", "local-test-key")
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer local-test-key" {
+			t.Errorf("unexpected metadata request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		fmt.Fprint(w, `{"data":[{"id":"local-d3"}]}`)
+	}))
+	defer up.Close()
+	i := probe(context.Background(), endpoint{provider: "vllm", base: up.URL + "/v1", keyEnv: "VLLM_STATUS_KEY"})
+	for _, name := range []string{"local-d3", "missing"} {
+		s := i.state(name, strings.Repeat("a", 64))
+		if s.Reachability != "reachable" || s.Listed == nil || *s.Listed != (name == "local-d3") || s.Installed != nil || s.Loaded != nil || s.Memory != "unknown" {
+			t.Errorf("%s: %+v", name, s)
+		}
+	}
+	h := New(manager.Config{Models: []manager.Model{{Name: "decision", Provider: "vllm", Role: "decision", Model: "local-d3", BaseURL: up.URL + "/v1", KeyEnv: "VLLM_STATUS_KEY", Digest: strings.Repeat("a", 64)}}})
+	for lang, words := range translations {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/?lang="+lang, nil))
+		if !strings.Contains(w.Body.String(), "<dt>"+words["listed"]+"</dt><dd>"+words["yes"]+"</dd>") {
+			t.Error("missing listed state", lang)
+		}
+		if words["vllm"] != "vLLM" {
+			t.Error("missing provider label", lang)
+		}
+	}
+}

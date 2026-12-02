@@ -79,7 +79,7 @@ func probe(ctx context.Context, e endpoint) inventory {
 			return i
 		}
 	}
-	if e.provider == "openai-compatible" {
+	if e.provider == "openai-compatible" || e.provider == manager.VLLMProvider {
 		i.available, i.reachability = readList(ctx, e.base, "/models", credential)
 		return i
 	}
@@ -145,7 +145,7 @@ func (i inventory) state(name, digest string) State {
 		}
 		return s
 	}
-	if i.provider == "openai-compatible" {
+	if i.provider == "openai-compatible" || i.provider == manager.VLLMProvider {
 		if i.available != nil {
 			listed := false
 			for _, entry := range i.available {

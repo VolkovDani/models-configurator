@@ -2,7 +2,7 @@
 
 [Русская версия](README.ru.md)
 
-A same-host model service for applications that need structured chat or embeddings. The Go server includes a status panel, a settings editor, a versioned API, adapters for OpenVINO NPU, Ollama and OpenAI-compatible providers. Each request names one configured profile. The server has no provider fallback.
+A same-host model service for applications that need structured chat, embeddings or decisions. The Go server includes a status panel, a settings editor, a versioned API, adapters for OpenVINO NPU, Ollama, vLLM and OpenAI-compatible providers. Each request names one configured profile. The server has no provider fallback.
 
 ## Start with an empty inventory
 
@@ -65,6 +65,7 @@ Read an immutable profile ID from `GET /v1/models` and send it in the request's 
 | `POST /v1/chat/completions` | Non-streaming messages and optional strict JSON Schema output. |
 | `POST /v1/chat/token-count` | Count or estimate chat input tokens and return the applicable input and completion budgets before generation. |
 | `POST /v1/embeddings` | Float vectors for input text, with the selected profile's dimension. Project Creator needs 1024 components. |
+| `POST /v1/decisions` | Score a choice question with a configured Ollama or vLLM decision profile. |
 | `GET /status`, `GET /` | Inspect provider metadata, availability and last check. The status page never runs inference. Ollama installation and current loading are reported separately. |
 
 For example, run a second local client with a configured embedding ID:
@@ -74,7 +75,7 @@ curl -sS http://127.0.0.1:8317/v1/embeddings -H 'Content-Type: application/json'
   -d '{"model":"<embedding-profile-id>","input":["hello"],"encoding_format":"float"}'
 ```
 
-[Run local decision models](docs/decision-models.md) with System One D3 or Laya.
+For an offline vLLM server, set `provider: "vllm"` and use a base URL ending in `/v1`. For D3 decisions, pin the SHA-256 of your reviewed artifacts. For chat or embeddings, supply the deployment revision. [Local decision model setup and smoke test](docs/decision-models.md)
 
 ### Check the chat token budget
 
@@ -82,7 +83,7 @@ Send the intended completion body to `POST /v1/chat/token-count`, including the 
 
 - OpenVINO NPU uses the pinned chat template and tokenizer locally and returns `exact: true`. Supply a strict JSON Schema and omit sampling overrides. The input limit comes from the manifest and the output limit is capped by the manifest. [NPU limits and diagnostics](docs/npu.md#api-and-diagnostics)
 - Ollama with an explicit `ollama_chat.context_tokens` returns `exact: false` using message and optional schema bytes with allowances for chat formatting. The configured context minus the requested or default completion limit is the input budget. The estimate is conservative for typical templates and actual model limits still apply during generation.
-- Ollama without an explicit context or sufficient room for the output reserve and OpenAI-compatible profiles return HTTP 501 with `TOKEN_COUNT_UNSUPPORTED`. Use a client-side fallback when counting is unavailable. Token counting runs without generating a completion or contacting external providers.
+- Ollama without an explicit context or sufficient room for the output reserve and vLLM or OpenAI-compatible chat profiles return HTTP 501 with `TOKEN_COUNT_UNSUPPORTED`. Use a client-side fallback when counting is unavailable. Token counting runs without generating a completion or contacting external providers.
 
 ## Model call history
 

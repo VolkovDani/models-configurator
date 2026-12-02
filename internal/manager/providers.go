@@ -140,7 +140,7 @@ func (p provider) chat(ctx context.Context, in chatRequestBody) (any, error) {
 	}
 	id := in.Model
 	in.Model = p.model.Model
-	if p.model.Provider == "openai-compatible" {
+	if p.model.Provider == "openai-compatible" || p.model.Provider == VLLMProvider {
 		var resp struct {
 			Model   string          `json:"model"`
 			Usage   json.RawMessage `json:"usage"`
@@ -255,7 +255,7 @@ func (p provider) embed(ctx context.Context, in embeddingRequest) (any, error) {
 	}
 	id := in.Model
 	in.Model = p.model.Model
-	if p.model.Provider == "openai-compatible" {
+	if p.model.Provider == "openai-compatible" || p.model.Provider == VLLMProvider {
 		var resp struct {
 			Model string          `json:"model"`
 			Data  []embeddingRow  `json:"data"`

@@ -232,7 +232,7 @@
         "tags": ["Inference"],
         "operationId": "createDecision",
         "summary": "Score choices with a local decision model",
-        "description": "Uses a pinned local Ollama decision profile. Obtain the expected artifact digest from the configured profile. A model input restriction returns HTTP 200 with a reason. Confidence and probabilities are model-reported scores and should be reviewed by the client.",
+        "description": "Uses a local Ollama or vLLM decision profile. Send the configured artifact digest. Ollama verifies the digest against its runtime inventory. For vLLM the deployment operator verifies the offline artifact and configures its digest. The vLLM model list identifies the served name only. A model input restriction returns HTTP 200 with a reason. Confidence and probabilities are model-reported scores and should be reviewed by the client.",
         "requestBody": {
           "required": true,
           "content": {
@@ -380,7 +380,7 @@
       },
       "Provider": {
         "type": "string",
-        "enum": ["ollama", "openai-compatible", "openvino-npu", "openvino-bge"]
+        "enum": ["ollama", "vllm", "openai-compatible", "openvino-npu", "openvino-bge"]
       },
       "ProfileRole": {
         "type": "string",

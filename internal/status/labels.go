@@ -28,7 +28,7 @@ var translations = map[string]map[string]string{
 		"installed": "Installed", "loaded": "Loaded", "memory": "Memory placement", "reachable": "Metadata available",
 		"unreachable": "Unreachable", "metadata_error": "Metadata unavailable", "credential_missing": "Credential missing", "unchecked": "Unchecked",
 		"unknown": "Unknown", "yes": "Yes", "no": "No", "cpu": "CPU", "gpu": "GPU", "cpu_gpu": "CPU + GPU",
-		"openvino-bge": "OpenVINO BGE-M3 (GPU)", "openvino-npu": "OpenVINO NPU", "ollama": "Ollama", "openai-compatible": "OpenAI-compatible API", "chat": "Chat", "embeddings": "Embeddings", "decision": "Decision",
+		"openvino-bge": "OpenVINO BGE-M3 (GPU)", "openvino-npu": "OpenVINO NPU", "ollama": "Ollama", "vllm": "vLLM", "openai-compatible": "OpenAI-compatible API", "chat": "Chat", "embeddings": "Embeddings", "decision": "Decision",
 	},
 	"ru": {
 		"settings_title": "Настройки моделей", "settings_restart": "Сохраните файл настроек и перезапустите Models Configurator с этим файлом, чтобы применить изменения.",
@@ -55,7 +55,7 @@ var translations = map[string]map[string]string{
 		"installed": "Установлена", "loaded": "Загружена", "memory": "Размещение в памяти", "reachable": "Метаданные доступны",
 		"unreachable": "Нет связи", "metadata_error": "Метаданные недоступны", "credential_missing": "Нет ключа доступа", "unchecked": "Проверка не выполнена",
 		"unknown": "Неизвестно", "yes": "Да", "no": "Нет", "cpu": "CPU", "gpu": "GPU", "cpu_gpu": "CPU + GPU",
-		"openvino-bge": "OpenVINO BGE-M3 (GPU)", "openvino-npu": "OpenVINO NPU", "ollama": "Ollama", "openai-compatible": "OpenAI-совместимый API", "chat": "Диалог", "embeddings": "Эмбеддинги", "decision": "Выбор варианта",
+		"openvino-bge": "OpenVINO BGE-M3 (GPU)", "openvino-npu": "OpenVINO NPU", "ollama": "Ollama", "vllm": "vLLM", "openai-compatible": "OpenAI-совместимый API", "chat": "Диалог", "embeddings": "Эмбеддинги", "decision": "Выбор варианта",
 	},
 }
 

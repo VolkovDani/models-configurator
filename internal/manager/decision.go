@@ -271,6 +271,9 @@ func (p provider) verifyDecisionRuntime(ctx context.Context, measured measuredDe
 }
 
 func (p provider) decide(ctx context.Context, in decisionRequest) (decisionReply, error) {
+	if p.model.Provider == VLLMProvider {
+		return p.vllmDecision(ctx, in)
+	}
 	out := decisionReply{Model: in.Model, Digest: in.Digest}
 	measured := measuredDecisionProfiles[in.Digest]
 	if measured.hasReservedToken(in) {
