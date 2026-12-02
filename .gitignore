@@ -1,0 +1,13 @@
+/models.json
+/providers.env
+/.env
+/logs/
+__pycache__/
+
+/.npu/
+
+/.bge/
+
+/frontend/node_modules/
+
+/model-settings.json
