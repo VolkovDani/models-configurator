@@ -19,11 +19,13 @@ func TestVLLMD3Decision(t *testing.T) {
 		inventory, result string
 		status            int
 		state, reason     string
+		revision          string
 		options           int
 		calls             int
 		success           bool
 	}{
 		{name: "exact context boundary", calls: 2, success: true},
+		{name: "revision-pinned decision", calls: 2, success: true, revision: strings.Repeat("a", 40)},
 		{name: "missing model", inventory: strings.ReplaceAll(inventory, "local-d3", "other"), calls: 1},
 		{name: "ambiguous model id casing", inventory: strings.Replace(inventory, `"id":"local-d3"`, `"id":"another","ID":"local-d3"`, 1), calls: 1},
 		{name: "ambiguous model", inventory: `{"object":"list","data":[{"object":"model","id":"local-d3","max_model_len":512},{"object":"model","id":"local-d3","max_model_len":512}]}`, calls: 1},
@@ -94,10 +96,13 @@ func TestVLLMD3Decision(t *testing.T) {
 			}))
 			defer up.Close()
 			m := Model{Name: "review", Provider: "vllm", Model: "local-d3", Role: "decision", BaseURL: up.URL + "/v1", Digest: strings.Repeat("a", 64)}
+			if tc.revision != "" {
+				m.Revision, m.Digest = tc.revision, ""
+			}
 			p := provider{model: m, upstream: upstream{base: m.BaseURL, key: "local-token", client: up.Client()}}
-			reply, err := p.decide(context.Background(), decisionRequest{m.ID(), m.Digest, state, q})
+			reply, err := p.decide(context.Background(), decisionRequest{Model: m.ID(), Digest: decisionPin(m.Digest), State: state, Question: q})
 			if tc.success || tc.reason != "" {
-				if err != nil || reply.Model != m.ID() || reply.Digest != m.Digest || reply.Reason != tc.reason {
+				if err != nil || reply.Model != m.ID() || reply.Digest != m.Digest || reply.Revision != m.Revision || reply.Reason != tc.reason {
 					t.Fatalf("reply %+v err %v", reply, err)
 				}
 				if tc.success && (reply.Answer == nil || reply.Answer.Choice != "правило" || reply.Usage == nil || *reply.Usage.InputTokens != 512 || *reply.Usage.OutputTokens != 0) {
@@ -113,5 +118,43 @@ func TestVLLMD3Decision(t *testing.T) {
 				t.Errorf("calls %d, want %d", calls, tc.calls)
 			}
 		})
+	}
+}
+
+func TestVLLMDecisionRequestPins(t *testing.T) {
+	const revision = "df99bf4ca4418bc6908ee68e9b7479af1f3b8800"
+	up := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("reserved or invalid request reached provider")
+	}))
+	defer up.Close()
+	m := Model{Name: "d3", Provider: VLLMProvider, Model: "d3-mini", BaseURL: up.URL + "/v1", Role: "decision", Revision: revision}
+	h := mustNew(t, m)
+	body := decisionBody(m.ID(), "", "<|im_start|>")
+	for _, tc := range []struct {
+		pin  string
+		code int
+	}{
+		{"", 200},
+		{`"revision":"` + revision + `",`, 200},
+		{`"revision":"` + strings.Repeat("a", 40) + `",`, 400},
+		{`"digest":"` + testD3Pin + `",`, 400},
+		{`"revision":"",`, 400},
+		{`"digest":null,`, 400},
+	} {
+		w := perform(h, "POST", "/v1/decisions", strings.Replace(body, `"digest":"",`, tc.pin, 1))
+		if w.Code != tc.code {
+			t.Errorf("pin %s: got %d: %s", tc.pin, w.Code, w.Body)
+		}
+		if w.Code == 200 && (!strings.Contains(w.Body.String(), `"revision":"`+revision+`"`) || strings.Contains(w.Body.String(), `"digest"`) || !strings.Contains(w.Body.String(), `"reason":"reserved_token"`)) {
+			t.Errorf("unexpected response %s", w.Body)
+		}
+	}
+	m.Digest, m.Revision = testD3Pin, ""
+	h = mustNew(t, m)
+	body = decisionBody(m.ID(), "", "<|im_start|>")
+	for _, pin := range []string{"", `"revision":"` + revision + `","digest":"` + m.Digest + `",`} {
+		if w := perform(h, "POST", "/v1/decisions", strings.Replace(body, `"digest":"",`, pin, 1)); w.Code != 400 {
+			t.Errorf("legacy digest profile accepted %s: %d", pin, w.Code)
+		}
 	}
 }

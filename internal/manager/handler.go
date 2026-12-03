@@ -146,8 +146,8 @@ func NewWithHistory(cfg Config, maxParallel int, record func(history.Call)) (htt
 		if !ok {
 			return
 		}
-		if strings.TrimPrefix(p.model.Digest, "sha256:") != in.Digest {
-			fail(w, http.StatusBadRequest, "decision digest does not match configured model")
+		if string(in.Digest) != strings.TrimPrefix(p.model.Digest, "sha256:") || (in.Revision != "" && string(in.Revision) != p.model.Revision) {
+			fail(w, http.StatusBadRequest, "decision identity does not match configured model")
 			return
 		}
 		queue.run(w, r, p, decisionOperation, func(ctx context.Context) (any, error) { return p.decide(ctx, in) })

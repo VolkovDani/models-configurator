@@ -83,11 +83,12 @@ func LoadConfig(path string) (Config, error) {
 }
 
 var (
-	namePattern      = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$`)
-	ollamaTagPattern = regexp.MustCompile(`^(?:[a-zA-Z0-9][a-zA-Z0-9._-]*:[0-9]+/)?(?:[a-zA-Z0-9][a-zA-Z0-9._-]*/)*[a-zA-Z0-9][a-zA-Z0-9._-]*:[a-zA-Z0-9_][a-zA-Z0-9._-]*$`)
-	modelPattern     = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,199}$`)
-	digestPattern    = regexp.MustCompile(`^(sha256:)?[a-f0-9]{64}$`)
-	envPattern       = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	namePattern       = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$`)
+	ollamaTagPattern  = regexp.MustCompile(`^(?:[a-zA-Z0-9][a-zA-Z0-9._-]*:[0-9]+/)?(?:[a-zA-Z0-9][a-zA-Z0-9._-]*/)*[a-zA-Z0-9][a-zA-Z0-9._-]*:[a-zA-Z0-9_][a-zA-Z0-9._-]*$`)
+	modelPattern      = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,199}$`)
+	digestPattern     = regexp.MustCompile(`^(sha256:)?[a-f0-9]{64}$`)
+	hfRevisionPattern = regexp.MustCompile(`^[a-f0-9]{40}$`)
+	envPattern        = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
 func (cfg Config) validate() error {
@@ -164,8 +165,11 @@ func (m Model) validate() error {
 			return errors.New("invalid credential environment variable name")
 		}
 		if m.Role == "decision" {
+			if m.Digest == "" && hfRevisionPattern.MatchString(m.Revision) {
+				return nil
+			}
 			if !digestPattern.MatchString(m.Digest) || m.Revision != "" {
-				return errors.New("vLLM decision profiles require a full SHA-256 digest")
+				return errors.New("vLLM decision profiles require either a full SHA-256 digest or a full lowercase Hugging Face commit SHA")
 			}
 			return nil
 		}

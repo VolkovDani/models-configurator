@@ -232,7 +232,7 @@
         "tags": ["Inference"],
         "operationId": "createDecision",
         "summary": "Score choices with a local decision model",
-        "description": "Uses a local Ollama or vLLM decision profile. Send the configured artifact digest. Ollama verifies the digest against its runtime inventory. For vLLM the deployment operator verifies the offline artifact and configures its digest. The vLLM model list identifies the served name only. A model input restriction returns HTTP 200 with a reason. Confidence and probabilities are model-reported scores and should be reviewed by the client.",
+        "description": "Uses a local Ollama or vLLM decision profile. Send the configured artifact digest for digest-pinned profiles. A vLLM profile pinned by Hugging Face commit SHA accepts the immutable model ID alone or with a matching revision. Ollama verifies the digest against its runtime inventory. For vLLM the deployment operator verifies the offline artifact and configures its revision or digest. The vLLM model list identifies the served name only. A model input restriction returns HTTP 200 with a reason. Confidence and probabilities are model-reported scores and should be reviewed by the client.",
         "requestBody": {
           "required": true,
           "content": {
@@ -377,6 +377,11 @@
         "type": "string",
         "pattern": "^[0-9a-f]{64}$",
         "description": "Artifact digest in lowercase hexadecimal without the sha256 prefix."
+      },
+      "DecisionRevision": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{40}$",
+        "description": "Full Hugging Face commit SHA for a vLLM decision snapshot."
       },
       "Provider": {
         "type": "string",
@@ -558,10 +563,12 @@
       "DecisionRequest": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["model", "digest", "state", "question"],
+        "required": ["model", "state", "question"],
+        "not": { "required": ["digest", "revision"] },
         "properties": {
           "model": { "$ref": "#/components/schemas/ProfileId" },
           "digest": { "$ref": "#/components/schemas/ArtifactDigest" },
+          "revision": { "$ref": "#/components/schemas/DecisionRevision" },
           "state": { "$ref": "#/components/schemas/NonBlankString" },
           "question": {
             "type": "object",
@@ -583,10 +590,12 @@
       "DecisionResult": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["model", "digest", "answer", "usage"],
+        "required": ["model", "answer", "usage"],
+        "oneOf": [{ "required": ["digest"] }, { "required": ["revision"] }],
         "properties": {
           "model": { "$ref": "#/components/schemas/ProfileId" },
           "digest": { "$ref": "#/components/schemas/ArtifactDigest" },
+          "revision": { "$ref": "#/components/schemas/DecisionRevision" },
           "answer": {
             "type": "object",
             "required": ["type", "choice", "confidence", "probabilities"],
@@ -614,10 +623,12 @@
       "DecisionRestriction": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["model", "digest", "reason"],
+        "required": ["model", "reason"],
+        "oneOf": [{ "required": ["digest"] }, { "required": ["revision"] }],
         "properties": {
           "model": { "$ref": "#/components/schemas/ProfileId" },
           "digest": { "$ref": "#/components/schemas/ArtifactDigest" },
+          "revision": { "$ref": "#/components/schemas/DecisionRevision" },
           "reason": { "type": "string", "enum": ["input_limit", "reserved_token", "outside_training_context"] }
         }
       },

@@ -75,7 +75,7 @@ curl -sS http://127.0.0.1:8317/v1/embeddings -H 'Content-Type: application/json'
   -d '{"model":"<embedding-profile-id>","input":["hello"],"encoding_format":"float"}'
 ```
 
-For an offline vLLM server, set `provider: "vllm"` and use a base URL ending in `/v1`. For D3 decisions, pin the SHA-256 of your reviewed artifacts. For chat or embeddings, supply the deployment revision. [Local decision model setup and smoke test](docs/decision-models.md)
+For an offline vLLM server, set `provider: "vllm"` and use a base URL ending in `/v1`. For D3 decisions, pin the full Hugging Face commit SHA in `revision` or the SHA-256 of your reviewed artifacts in `digest`. For chat or embeddings, supply the deployment revision. [Local decision model setup and smoke test](docs/decision-models.md)
 
 ### Check the chat token budget
 
