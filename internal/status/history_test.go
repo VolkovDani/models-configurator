@@ -18,7 +18,7 @@ func TestHistoryPagination(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	RegisterHistory(mux, calls)
+	RegisterHistory(mux, calls, "")
 	read := func(path string) string {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -74,7 +74,7 @@ func TestHistoryChartMarkup(t *testing.T) {
 		}
 	}
 	mux := http.NewServeMux()
-	RegisterHistory(mux, calls)
+	RegisterHistory(mux, calls, "")
 	page := httptest.NewRecorder()
 	mux.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/history?lang=ru", nil))
 	html := page.Body.String()
@@ -98,7 +98,7 @@ func TestHistoryChartMarkup(t *testing.T) {
 		`data-endpoint="POST /v1/embeddings"`,
 		`data-endpoint="POST /v1/decisions"`,
 		`data-endpoint="POST /v1/bge-m3/encode"`,
-		`src="/history-chart.js"`,
+		`src="./history-chart.js"`,
 		"Длительность и токены",
 	} {
 		if !strings.Contains(html, fragment) {

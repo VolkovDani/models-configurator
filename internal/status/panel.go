@@ -2,6 +2,7 @@
 package status
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -37,13 +38,14 @@ type flight struct {
 }
 
 type panel struct {
-	cfg     manager.Config
-	mu      sync.Mutex
-	pending *flight
+	cfg       manager.Config
+	panelRoot string
+	mu        sync.Mutex
+	pending   *flight
 }
 
-func New(cfg manager.Config) http.Handler {
-	return &panel{cfg: cfg}
+func New(cfg manager.Config, panelRoot string) http.Handler {
+	return &panel{cfg: cfg, panelRoot: cmp.Or(panelRoot, "./")}
 }
 
 func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -87,7 +89,7 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Language", words.Lang)
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	page.Execute(w, view{snapshot: f.result, locale: words})
+	page.Execute(w, view{snapshot: f.result, locale: words, PanelRoot: p.panelRoot})
 }
 
 func collect(ctx context.Context, cfg manager.Config) snapshot {
@@ -127,6 +129,7 @@ func collect(ctx context.Context, cfg manager.Config) snapshot {
 type view struct {
 	snapshot
 	locale
+	PanelRoot string
 }
 
 func (v view) Flag(value *bool) string {

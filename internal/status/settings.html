@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Label "settings_title"}} · Models Configurator</title>
-{{template "theme-head" .}}
+{{template "theme-head" .PanelRoot}}
 <style>
 body{max-width:56rem;margin:auto;padding:0 clamp(1rem,5vw,3rem) 3rem}
 header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem;padding:1.3rem 0;border-bottom:1px solid var(--ui-border)}nav{display:flex;gap:1rem;flex-wrap:wrap}
@@ -20,15 +20,15 @@ button{font:inherit;font-weight:600;color:var(--ui-on-primary);background:var(--
 </style>
 </head>
 <body>
-<header><a href="/?lang={{.Lang}}">Models Configurator</a>
-<nav aria-label="{{.Label "languages"}}"><a href="/settings?lang=en" lang="en" {{if eq .Lang "en"}}aria-current="page"{{end}}>English</a><a href="/settings?lang=ru" lang="ru" {{if eq .Lang "ru"}}aria-current="page"{{end}}>Русский</a></nav>
+<header><a href="{{.PanelRoot}}?lang={{.Lang}}">Models Configurator</a>
+<nav aria-label="{{.Label "languages"}}"><a href="{{.PanelRoot}}settings?lang=en" lang="en" {{if eq .Lang "en"}}aria-current="page"{{end}}>English</a><a href="{{.PanelRoot}}settings?lang=ru" lang="ru" {{if eq .Lang "ru"}}aria-current="page"{{end}}>Русский</a></nav>
 {{template "theme-picker" .}}
 </header>
 <main>
 <h1>{{.Label "settings_title"}}</h1>
 <p class="help">{{.Label "settings_restart"}}</p>
 {{if .Error}}<p class="error" role="alert">{{.Label .Error}}</p>{{end}}
-<form method="post" action="/settings?lang={{.Lang}}">
+<form method="post" action="{{.PanelRoot}}settings?lang={{.Lang}}">
 <fieldset><legend>{{.Label "settings_manager"}}</legend>
 <div class="fields"><label>{{.Label "settings_parallel"}}<input type="number" name="parallel" min="1" step="1" value="{{.Parallel}}" required></label></div>
 </fieldset>
@@ -54,7 +54,7 @@ button{font:inherit;font-weight:600;color:var(--ui-on-primary);background:var(--
 <section class="manifest">
 <h2>{{.Model.Name}} · {{$.Label "settings_manifest"}}</h2>
 <p class="help">{{$.Label "settings_manifest_help"}}</p>
-<form method="post" action="/settings/npu?lang={{$.Lang}}" enctype="multipart/form-data">
+<form method="post" action="{{$.PanelRoot}}settings/npu?lang={{$.Lang}}" enctype="multipart/form-data">
 <input type="hidden" name="profile" value="{{.Model.ID}}">
 <div class="fields">
 <label>{{$.Label "settings_manifest_current"}}<input type="file" name="manifest" accept=".json,application/json" required></label>

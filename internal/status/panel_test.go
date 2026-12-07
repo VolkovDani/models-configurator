@@ -26,7 +26,7 @@ func TestPanelAndJSON(t *testing.T) {
 		{Name: "alpha", Provider: "openai-compatible", BaseURL: up.URL + "/v1", Role: "chat", Model: "first", Revision: "v1"},
 		{Name: "beta", Provider: "openai-compatible", BaseURL: up.URL + "/v1", Role: "embeddings", Model: "second", Revision: "v1"},
 	}}
-	h := New(cfg)
+	h := New(cfg, "")
 	for _, tc := range []struct {
 		method, path, text string
 		code               int
@@ -98,7 +98,7 @@ func TestTranslationsHaveSameKeys(t *testing.T) {
 }
 
 func TestEmptyInventory(t *testing.T) {
-	h := New(manager.Config{})
+	h := New(manager.Config{}, "")
 	for _, tc := range []struct{ lang, message string }{{"en", "No models configured"}, {"ru", "Модели не настроены"}} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", "/?lang="+tc.lang, nil))
@@ -133,7 +133,7 @@ func TestConcurrentStatusReadersShareProbe(t *testing.T) {
 		fmt.Fprint(w, `{"data":[]}`)
 	}))
 	defer up.Close()
-	h := New(manager.Config{Models: []manager.Model{{Name: "one", Provider: "openai-compatible", BaseURL: up.URL, Model: "m"}}})
+	h := New(manager.Config{Models: []manager.Model{{Name: "one", Provider: "openai-compatible", BaseURL: up.URL, Model: "m"}}}, "")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	firstDone := make(chan struct{})

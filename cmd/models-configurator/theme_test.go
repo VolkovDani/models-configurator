@@ -23,7 +23,7 @@ func TestWebPanelTheme(t *testing.T) {
 			if w.Code != http.StatusOK {
 				t.Fatalf("status %d", w.Code)
 			}
-			for _, fragment := range []string{`href="/theme.css"`, `src="/theme.js"`, `id="panel-theme"`, `<label for="panel-theme">Тема</label>`, "Системная", "Светлая", "Тёмная"} {
+			for _, fragment := range []string{`href="./theme.css"`, `src="./theme.js"`, `id="panel-theme"`, `<label for="panel-theme">Тема</label>`, "Системная", "Светлая", "Тёмная"} {
 				if !strings.Contains(w.Body.String(), fragment) {
 					t.Errorf("missing %q", fragment)
 				}
