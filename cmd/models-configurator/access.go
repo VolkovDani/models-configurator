@@ -18,9 +18,19 @@ func localAccess(next http.Handler) http.Handler {
 		origins := r.Header.Values("Origin")
 		origin := r.Header.Get("Origin")
 		site := r.Header.Get("Sec-Fetch-Site")
-		if !trusted || len(origins) > 1 || (origin != "" && !strings.EqualFold(origin, "http://"+r.Host)) ||
-			(site != "" && site != "same-origin" && site != "none") {
-			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+		var reason string
+		switch {
+		case !trusted:
+			reason = "Host must be localhost, models-configurator, or a loopback address"
+		case len(origins) > 1:
+			reason = "at most one Origin header is allowed"
+		case origin != "" && !strings.EqualFold(origin, "http://"+r.Host):
+			reason = "Origin must match http://<Host>, including any port"
+		case site != "" && site != "same-origin" && site != "none":
+			reason = "Sec-Fetch-Site must be same-origin or none when present"
+		}
+		if reason != "" {
+			http.Error(w, "Forbidden: "+reason, http.StatusForbidden)
 			return
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")

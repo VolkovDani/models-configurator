@@ -59,6 +59,8 @@ Open [Swagger UI](http://127.0.0.1:8317/docs/) from the status panel or directly
 
 Read an immutable profile ID from `GET /v1/models` and send it in the request's `model` field. Local clients use `http://127.0.0.1:8317/v1`. Containers can join the `models-configurator-clients` network and use `http://models-configurator:8317/v1`. Only attach trusted applications: clients on this network can use all configured profiles, including billable external ones. For Project Creator select the openai-compatible runtime for each active role, paste its profile ID, and set `PROJECT_CREATOR_MODELS_NETWORK=models-configurator-clients` in its private configuration.
 
+If the manager returns HTTP 403, the plain-text response identifies the first failed check. `Host` must be `localhost`, `models-configurator`, or a loopback address. The request may include at most one `Origin` header, and any non-empty value must match `http://<Host>` including the port, if present. A non-empty `Sec-Fetch-Site` must be `same-origin` or `none`.
+
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /v1/models` | List configured profiles without contacting upstreams. |
