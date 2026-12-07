@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"path"
@@ -166,5 +167,6 @@ func service(cfg manager.Config) (http.Handler, error) {
 	status.RegisterHistory(mux, calls, panelRoot)
 	status.RegisterSettings(mux, cfg, settings, panelRoot)
 	mux.Handle("/", status.New(active, panelRoot))
-	return localAccess(mux), nil
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	return logRequests(localAccess(mux), logger), nil
 }
