@@ -794,8 +794,18 @@
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
       },
       "Forbidden": {
-        "description": "The Host, Origin, or browser fetch context was rejected.",
-        "content": { "text/plain": { "schema": { "type": "string" }, "example": "Forbidden" } }
+        "description": "The local access filter rejected the request. The response explains the first failed header check.",
+        "content": {
+          "text/plain": {
+            "schema": { "type": "string" },
+            "examples": {
+              "untrustedHost": { "value": "Forbidden: Host must be localhost, models-configurator, or a loopback address\n" },
+              "duplicateOrigin": { "value": "Forbidden: at most one Origin header is allowed\n" },
+              "originMismatch": { "value": "Forbidden: Origin must match http://<Host>, including any port\n" },
+              "fetchContext": { "value": "Forbidden: Sec-Fetch-Site must be same-origin or none when present\n" }
+            }
+          }
+        }
       },
       "UnknownProfile": {
         "description": "The profile ID is unknown or the profile does not support this operation.",
