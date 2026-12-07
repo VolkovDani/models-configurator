@@ -86,6 +86,7 @@ func TestHistoryChartMarkup(t *testing.T) {
 		`data-model-id="bge.profile.rev"`,
 		`data-model-name="bge"`,
 		`data-chart-usage="Тип использования"`,
+		`data-filter-table="Фильтровать таблицу по типу использования"`,
 		`data-operation="bge_encode"`,
 		`data-duration-ms="403">`,
 		`data-input-tokens="20" data-output-tokens="0"`,

@@ -61,6 +61,7 @@ form{margin-top:1rem}
 </div>
 {{if .Calls}}
 <div id="duration-chart" data-title="{{.Label "history_chart_title"}}" data-chart-usage="{{.Label "history_usage_type"}}" data-duration="{{.Label "history_duration"}}" data-unit="{{.Label "history_ms"}}" data-token-metric="{{.Label "history_token_metric"}}"
+ data-filter-table="{{.Label "history_filter_table"}}"
  data-input-tokens="{{.Label "history_input_tokens"}}" data-output-tokens="{{.Label "history_output_tokens"}}"
  data-total-tokens="{{.Label "history_total_tokens"}}" data-no-token-data="{{.Label "history_no_token_data"}}"></div>
 <div class="table-wrap" role="region" aria-label="{{.Label "history_title"}}" tabindex="0">

@@ -103,6 +103,12 @@ function readCount(value: string | undefined): number | undefined {
   return Number.isSafeInteger(number) ? number : undefined;
 }
 
+export function filterCallRows(table: HTMLTableSectionElement, operation?: string) {
+  for (const row of table.rows) {
+    row.hidden = operation !== undefined && row.dataset.operation !== operation;
+  }
+}
+
 export function readCalls(table: HTMLTableSectionElement): Call[] {
   const calls: Call[] = [];
   for (const row of table.rows) {
