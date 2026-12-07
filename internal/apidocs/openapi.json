@@ -17,7 +17,7 @@
         "tags": ["Models"],
         "operationId": "listModels",
         "summary": "List configured profiles",
-        "description": "Reads the configured inventory without contacting providers. vLLM chat profiles include max_completion_tokens when a ceiling is configured. An empty configuration returns an empty data array.",
+        "description": "Reads the configured inventory without contacting providers. vLLM chat profiles publish their configured max_completion_tokens ceiling and reasoning policy when present. An empty configuration returns an empty data array.",
         "responses": {
           "200": {
             "description": "Configured model profiles.",
@@ -40,7 +40,8 @@
                       "provider": "vllm",
                       "model": "local-snapshot",
                       "role": "chat",
-                      "max_completion_tokens": 2048
+                      "max_completion_tokens": 2048,
+                      "reasoning": { "max_thinking_token_budget": 128, "default_thinking_token_budget": 0 }
                     }
                   ]
                 }
@@ -56,7 +57,7 @@
         "tags": ["Inference"],
         "operationId": "createChatCompletion",
         "summary": "Generate a chat completion",
-        "description": "Uses a chat profile and returns one non-streaming completion. For a vLLM chat profile with a configured ceiling, the manager forwards that ceiling when the client omits max_completion_tokens or requests a higher value. For structured output the JSON is encoded in the message content string. OpenVINO NPU requires a strict JSON Schema and uses fixed sampling. Omit temperature and top_p for NPU. NPU responses after profile lookup include X-NPU-Call-ID for diagnostics.",
+        "description": "Uses a chat profile and returns one non-streaming completion. For a vLLM chat profile with a configured ceiling, the manager forwards that ceiling when the client omits max_completion_tokens or requests a higher value. On a reasoning-capable vLLM chat profile, omit thinking_token_budget to inherit the profile policy, set it to 0 to disable thinking, or send a positive integer within the advertised numeric ceiling. For structured output the JSON is encoded in the message content string. OpenVINO NPU requires a strict JSON Schema and uses fixed sampling. Omit temperature and top_p for NPU. NPU responses after profile lookup include X-NPU-Call-ID for diagnostics.",
         "requestBody": {
           "required": true,
           "content": {
@@ -419,19 +420,36 @@
                   "type": "integer",
                   "minimum": 1,
                   "description": "Configured output-token ceiling for a vLLM chat profile. The server applies its model's runtime limits. Changing the ceiling preserves the profile ID."
-                }
+                },
+                "reasoning": { "$ref": "#/components/schemas/ReasoningPolicy" }
               },
-              "dependentSchemas": {
-                "max_completion_tokens": {
-                  "properties": {
-                    "provider": { "const": "vllm" },
-                    "role": { "const": "chat" }
-                  }
-                }
-              }
+              "if": { "properties": { "provider": { "const": "vllm" }, "role": { "const": "chat" } } },
+              "else": { "properties": { "max_completion_tokens": false, "reasoning": false } }
             }
           }
         }
+      },
+      "ReasoningPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Deployment-declared capability. Its presence enables disabling thinking. With neither field configured, omitted requests inherit the model's own behavior. Changes preserve the profile ID.",
+        "properties": {
+          "max_thinking_token_budget": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Enables positive numeric budgets up to this ceiling and supplies the budget when the default is absent."
+          },
+          "default_thinking_token_budget": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Zero disables thinking by default. A positive default requires a configured maximum and must fit within it."
+          }
+        },
+        "if": {
+          "required": ["default_thinking_token_budget"],
+          "properties": { "default_thinking_token_budget": { "minimum": 1 } }
+        },
+        "then": { "required": ["max_thinking_token_budget"] }
       },
       "NonBlankString": {
         "type": "string",
@@ -481,6 +499,11 @@
             "type": "integer",
             "minimum": 1,
             "description": "The manager accepts up to 16384 for profiles without a configured ceiling. For vLLM chat, the manager applies any configured profile ceiling and vLLM enforces the remaining context and generation limits."
+          },
+          "thinking_token_budget": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Optional override for profiles advertising reasoning. Zero disables thinking. A positive budget must be within max_thinking_token_budget and strictly below the effective completion limit when known. Unsupported or out-of-range values return HTTP 400. Omission uses the configured default, then the configured ceiling, then the model default. The manager reduces inherited numeric budgets to leave at least one token for the answer."
           },
           "temperature": { "type": "number", "minimum": 0, "maximum": 2 },
           "top_p": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },

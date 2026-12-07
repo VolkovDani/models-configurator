@@ -11,18 +11,26 @@ import (
 	"testing"
 )
 
-func loadModelWithCompletionLimit(t *testing.T, model Model, limitJSON string) (Config, error) {
+// Load through the same strict JSON configuration path used at startup.
+func loadModelWithField(t *testing.T, model Model, key, value string) (Config, error) {
 	t.Helper()
-	payload, err := json.Marshal(struct {
-		Model
-		Limit json.RawMessage `json:"max_completion_tokens"`
-	}{model, json.RawMessage(limitJSON)})
+	payload, err := json.Marshal(model)
 	if err != nil {
 		t.Fatal(err)
 	}
-	contents := `{"models":[` + string(payload) + `]}`
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if value != "" {
+		fields[key] = json.RawMessage(value)
+	}
+	data, err := json.Marshal(map[string]any{"models": []map[string]json.RawMessage{fields}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(t.TempDir(), "models.json")
-	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
 	return LoadConfig(path)
@@ -56,7 +64,7 @@ func TestVLLMChatCompletionLimitConfig(t *testing.T) {
 			if err := tc.model.validate(); err != nil {
 				t.Fatalf("test profile without limit is invalid: %v", err)
 			}
-			cfg, err := loadModelWithCompletionLimit(t, tc.model, tc.limit)
+			cfg, err := loadModelWithField(t, tc.model, "max_completion_tokens", tc.limit)
 			if (err == nil) != tc.valid {
 				t.Fatalf("loading limit %s: %v, want valid=%t", tc.limit, err, tc.valid)
 			}
@@ -89,7 +97,7 @@ func TestVLLMChatCompletionLimit(t *testing.T) {
 	}))
 	defer runtime.Close()
 	chat := Model{Name: "test", Provider: VLLMProvider, BaseURL: runtime.URL + "/v1", Model: "snapshot", Role: "chat", Revision: "r1"}
-	cfg, err := loadModelWithCompletionLimit(t, chat, "32768")
+	cfg, err := loadModelWithField(t, chat, "max_completion_tokens", "32768")
 	if err != nil {
 		t.Fatal(err)
 	}
