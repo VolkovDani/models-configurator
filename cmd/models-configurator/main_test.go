@@ -72,3 +72,57 @@ func TestServiceRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceAccessErrors(t *testing.T) {
+	t.Setenv("MODELS_HISTORY_PATH", filepath.Join(t.TempDir(), "calls.jsonl"))
+	t.Setenv("MODELS_MAX_PARALLEL_REQUESTS", "1")
+	h, err := service(manager.Config{Models: []manager.Model{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		url     string
+		headers http.Header
+		body    string
+	}{
+		{
+			name: "untrusted host before route lookup",
+			url:  "http://other.example:8317/models",
+			body: "Forbidden: Host must be localhost, models-configurator, a loopback address, or a configured hostname\n",
+		},
+		{
+			name:    "duplicate origin",
+			url:     "http://localhost:8317/v1/models",
+			headers: http.Header{"Origin": {"http://localhost:8317", "http://localhost:8317"}},
+			body:    "Forbidden: at most one Origin header is allowed\n",
+		},
+		{
+			name:    "origin mismatch",
+			url:     "http://localhost:8317/v1/models",
+			headers: http.Header{"Origin": {"https://localhost:8317"}},
+			body:    "Forbidden: Origin must match Host, including any port, and HTTPS requires a configured hostname\n",
+		},
+		{
+			name:    "disallowed fetch context",
+			url:     "http://localhost:8317/v1/models",
+			headers: http.Header{"Sec-Fetch-Site": {"same-site"}},
+			body:    "Forbidden: Sec-Fetch-Site must be same-origin or none when present\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, tc.url, nil)
+			for name, values := range tc.headers {
+				r.Header[name] = values
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != http.StatusForbidden || w.Body.String() != tc.body {
+				t.Errorf("response = %d %q, want 403 %q", w.Code, w.Body.String(), tc.body)
+			}
+			if got := w.Header().Get("Content-Type"); got != "text/plain; charset=utf-8" {
+				t.Errorf("Content-Type = %q, want text/plain; charset=utf-8", got)
+			}
+		})
+	}
+}

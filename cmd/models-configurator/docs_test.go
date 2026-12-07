@@ -21,7 +21,7 @@ func TestAPIDocumentation(t *testing.T) {
 	for _, tc := range []struct {
 		path, contentType, text string
 	}{
-		{"/", "text/html", "href=\"/docs/\""},
+		{"/", "text/html", "href=\"./docs/\""},
 		{"/docs/", "text/html", "src=\"./swagger-initializer.js\""},
 		{"/docs/", "text/html", "src=\"./swagger-ui-bundle.js\""},
 		{"/docs/", "text/html", "href=\"./swagger-ui.css\""},

@@ -22,19 +22,22 @@ type Config struct {
 }
 
 type Model struct {
-	Name       string              `json:"name"`
-	Provider   string              `json:"provider"`
-	BaseURL    string              `json:"base_url"`
-	Model      string              `json:"model"`
-	Role       string              `json:"role"`
-	Digest     string              `json:"digest,omitempty"`
-	Revision   string              `json:"revision,omitempty"`
-	KeyEnv     string              `json:"key_env,omitempty"`
-	OllamaChat *OllamaChatSettings `json:"ollama_chat,omitempty"`
+	Name                string              `json:"name"`
+	Provider            string              `json:"provider"`
+	BaseURL             string              `json:"base_url"`
+	Model               string              `json:"model"`
+	Role                string              `json:"role"`
+	Digest              string              `json:"digest,omitempty"`
+	Revision            string              `json:"revision,omitempty"`
+	KeyEnv              string              `json:"key_env,omitempty"`
+	OllamaChat          *OllamaChatSettings `json:"ollama_chat,omitempty"`
+	MaxCompletionTokens *int                `json:"max_completion_tokens,omitempty"`
+	Reasoning           *ReasoningPolicy    `json:"reasoning,omitempty"`
 }
 
 // ID includes the adapter contract version, so a semantic change to inference
-// can invalidate stored profiles even when the weights stay the same.
+// can invalidate stored profiles even when the weights stay the same. A vLLM
+// completion ceiling and reasoning policy are deployment settings within a profile.
 func (m Model) ID() string {
 	fields := []any{"models-configurator-v1", m.Provider, strings.TrimRight(m.BaseURL, "/"), m.Model, m.Role, strings.TrimPrefix(m.Digest, "sha256:"), m.Revision}
 	if m.OllamaChat != nil {
@@ -45,10 +48,15 @@ func (m Model) ID() string {
 	return m.Provider + "." + m.Name + "." + hex.EncodeToString(digest[:])
 }
 
+var errInvalidBodySize = errors.New("invalid body size")
+
 func readBounded(r io.Reader, limit int64) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(r, limit+1))
-	if err != nil || int64(len(data)) > limit {
-		return nil, errors.New("invalid body size")
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, errInvalidBodySize
 	}
 	return data, nil
 }
@@ -83,11 +91,12 @@ func LoadConfig(path string) (Config, error) {
 }
 
 var (
-	namePattern      = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$`)
-	ollamaTagPattern = regexp.MustCompile(`^(?:[a-zA-Z0-9][a-zA-Z0-9._-]*:[0-9]+/)?(?:[a-zA-Z0-9][a-zA-Z0-9._-]*/)*[a-zA-Z0-9][a-zA-Z0-9._-]*:[a-zA-Z0-9_][a-zA-Z0-9._-]*$`)
-	modelPattern     = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,199}$`)
-	digestPattern    = regexp.MustCompile(`^(sha256:)?[a-f0-9]{64}$`)
-	envPattern       = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	namePattern       = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$`)
+	ollamaTagPattern  = regexp.MustCompile(`^(?:[a-zA-Z0-9][a-zA-Z0-9._-]*:[0-9]+/)?(?:[a-zA-Z0-9][a-zA-Z0-9._-]*/)*[a-zA-Z0-9][a-zA-Z0-9._-]*:[a-zA-Z0-9_][a-zA-Z0-9._-]*$`)
+	modelPattern      = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,199}$`)
+	digestPattern     = regexp.MustCompile(`^(sha256:)?[a-f0-9]{64}$`)
+	hfRevisionPattern = regexp.MustCompile(`^[a-f0-9]{40}$`)
+	envPattern        = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
 func (cfg Config) validate() error {
@@ -113,6 +122,22 @@ func (m Model) validate() error {
 	}
 	if m.OllamaChat != nil && (m.Provider != "ollama" || m.Role != "chat" || !m.OllamaChat.valid()) {
 		return errors.New("invalid Ollama chat settings")
+	}
+	if limit := m.MaxCompletionTokens; limit != nil {
+		if m.Provider != VLLMProvider || m.Role != "chat" {
+			return errors.New("max_completion_tokens requires a vLLM chat profile")
+		}
+		if *limit < 1 {
+			return errors.New("max_completion_tokens must be positive")
+		}
+	}
+	if policy := m.Reasoning; policy != nil {
+		if m.Provider != VLLMProvider || m.Role != "chat" {
+			return errors.New("reasoning requires a vLLM chat profile")
+		}
+		if err := policy.validate(); err != nil {
+			return err
+		}
 	}
 	if m.Role == "decision" && m.Provider != "ollama" && m.Provider != VLLMProvider {
 		return errors.New("decision profiles require Ollama or vLLM")
@@ -164,8 +189,11 @@ func (m Model) validate() error {
 			return errors.New("invalid credential environment variable name")
 		}
 		if m.Role == "decision" {
+			if m.Digest == "" && hfRevisionPattern.MatchString(m.Revision) {
+				return nil
+			}
 			if !digestPattern.MatchString(m.Digest) || m.Revision != "" {
-				return errors.New("vLLM decision profiles require a full SHA-256 digest")
+				return errors.New("vLLM decision profiles require either a full SHA-256 digest or a full lowercase Hugging Face commit SHA")
 			}
 			return nil
 		}

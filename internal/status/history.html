@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Label "history_title"}} · Models Configurator</title>
-{{template "theme-head" .}}
-<script src="/history.js" defer></script>
-{{if .Calls}}<script src="/history-chart.js" type="module"></script>{{end}}
+{{template "theme-head" .PanelRoot}}
+<script src="{{.PanelRoot}}history.js" defer></script>
+{{if .Calls}}<script src="{{.PanelRoot}}history-chart.js" defer></script>{{end}}
 <style>
 body{max-width:76rem;margin:auto;padding:0 clamp(1rem,5vw,4rem) 4rem}
 header,.toolbar{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
@@ -48,16 +48,16 @@ form{margin-top:1rem}
 <header>
 <strong>Models Configurator</strong>
 <nav aria-label="{{.Label "languages"}}">
-<a href="/history?lang=en" lang="en" {{if eq .Lang "en"}}aria-current="page"{{end}}>English</a>
-<a href="/history?lang=ru" lang="ru" {{if eq .Lang "ru"}}aria-current="page"{{end}}>Русский</a>
+<a href="{{.PanelRoot}}history?lang=en" lang="en" {{if eq .Lang "en"}}aria-current="page"{{end}}>English</a>
+<a href="{{.PanelRoot}}history?lang=ru" lang="ru" {{if eq .Lang "ru"}}aria-current="page"{{end}}>Русский</a>
 </nav>
 {{template "theme-picker" .}}
 </header>
 <main>
 <h1>{{.Label "history_title"}}</h1>
 <div class="toolbar">
-<a href="/?lang={{.Lang}}">{{.Label "title"}}</a>
-<a href="/history?lang={{.Lang}}">{{if .OlderPage}}{{.Label "history_latest"}}{{else}}{{.Label "refresh"}}{{end}}</a>
+<a href="{{.PanelRoot}}?lang={{.Lang}}">{{.Label "title"}}</a>
+<a href="{{.PanelRoot}}history?lang={{.Lang}}">{{if .OlderPage}}{{.Label "history_latest"}}{{else}}{{.Label "refresh"}}{{end}}</a>
 </div>
 {{if .Calls}}
 <div id="duration-chart" data-title="{{.Label "history_chart_title"}}" data-chart-usage="{{.Label "history_usage_type"}}" data-duration="{{.Label "history_duration"}}" data-unit="{{.Label "history_ms"}}" data-token-metric="{{.Label "history_token_metric"}}"
@@ -93,7 +93,7 @@ form{margin-top:1rem}
 <p>{{if .OlderPage}}{{.Label "history_end"}}{{else}}{{.Label "history_empty"}}{{end}}</p>
 {{end}}
 {{if .NextBefore}}
-<form id="more-calls" action="/history" method="get" data-error="{{.Label "history_load_error"}}" data-loaded="{{.Label "history_loaded"}}" data-end="{{.Label "history_end"}}">
+<form id="more-calls" action="{{.PanelRoot}}history" method="get" data-error="{{.Label "history_load_error"}}" data-loaded="{{.Label "history_loaded"}}" data-end="{{.Label "history_end"}}">
 <input type="hidden" name="lang" value="{{.Lang}}">
 <input type="hidden" name="before" value="{{.NextBefore}}">
 <button type="submit">{{.Label "history_more"}}</button>

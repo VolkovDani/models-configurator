@@ -2,7 +2,7 @@
 
 [English version](decision-models.md)
 
-Профиль с ролью `decision` доступен через `POST /v1/decisions`. Менеджер поддерживает локальные модели выбора Ollama 0.40.16 с digest из `/api/tags` и D3 через vLLM с digest, заданным оператором. Project Creator формирует вопрос, интерпретирует оценки модели и применяет правила ревью.
+Профиль с ролью `decision` доступен через `POST /v1/decisions`. Менеджер поддерживает локальные модели выбора Ollama 0.40.16 с digest из `/api/tags` и D3 через vLLM с заданным оператором SHA коммита Hugging Face или digest артефакта. Project Creator формирует вопрос, интерпретирует оценки модели и применяет правила ревью.
 
 ## Запуск локального Ollama
 
@@ -29,50 +29,41 @@ docker compose exec ollama ollama pull d3:4b
 
 ## Локальный vLLM для D3
 
-Пример для Linux использует нативные процессы менеджера и vLLM 0.34.0 на одном хосте, Bash, GNU coreutils и jq. Заранее установите совместимую с устройством сборку vLLM и подготовьте локальный каталог файлов одной проверенной ревизии D3, включая веса, токенизатор и конфигурацию. Ожидается доступный только для чтения каталог модели. [Пример фиксированной ревизии D3-mini (4B)](https://huggingface.co/vllm-sr/d3-mini/tree/df99bf4ca4418bc6908ee68e9b7479af1f3b8800) · [Протокол выбора vLLM 0.34.0](https://docs.vllm.ai/en/v0.34.0/models/structured_decisions_models/)
+Пример для Linux использует нативные процессы менеджера и vLLM 0.34.0 на одном хосте, Bash и jq. Заранее установите совместимую с устройством сборку vLLM и подготовьте локальный каталог файлов одной проверенной ревизии D3, включая веса, токенизатор и конфигурацию. Ожидается доступный только для чтения каталог модели. [Пример фиксированной ревизии D3-mini (4B)](https://huggingface.co/vllm-sr/d3-mini/tree/df99bf4ca4418bc6908ee68e9b7479af1f3b8800) · [Протокол выбора vLLM 0.34.0](https://docs.vllm.ai/en/v0.34.0/models/structured_decisions_models/)
 
-На машине подготовки сохраните отсортированные контрольные суммы всех файлов проверенного каталога в уже существующем внешнем каталоге. Перенесите этот манифест по доверенному каналу вместе с точной копией каталога модели.
-
-```bash
-set -e -o pipefail
-(cd /srv/models/d3-mini && find -L . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > /srv/model-manifests/d3-mini.sha256
-```
-
-На автономном хосте проверьте файлы и запустите сервер в первом терминале.
+Перенесите точную копию снимка выбранного коммита на автономный хост. В первом терминале запустите сервер из этого каталога.
 
 ```bash
 export D3_DIR=/srv/models/d3-mini
-export D3_MANIFEST=/srv/model-manifests/d3-mini.sha256
-(cd "$D3_DIR" && sha256sum --strict --check "$D3_MANIFEST") &&
 HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 vllm serve "$D3_DIR" \
   --served-model-name d3-mini --host 127.0.0.1 --port 8000
 ```
 
-Во втором терминале создайте отдельный пример конфигурации и запустите менеджер из его исходников. При настройке рабочего экземпляра добавьте запись в имеющийся массив `models`. SHA-256 манифеста служит привязкой профиля к файлам, проверенным оператором. При смене весов, токенизатора или конфигурации пересоздайте манифест и обновите digest у менеджера и клиентов.
+Во втором терминале создайте отдельный пример конфигурации и запустите менеджер из его исходников. При настройке рабочего экземпляра добавьте запись в имеющийся массив `models`. В поле `revision` укажите полный SHA коммита Hugging Face из 40 строчных шестнадцатеричных символов. В примере указан SHA снимка по ссылке выше. При переходе на другой снимок обновите ревизию и выберите новый ID профиля в клиенте.
 
 ```bash
-export D3_DIGEST=$(sha256sum /srv/model-manifests/d3-mini.sha256 | cut -d' ' -f1)
-jq -n --arg digest "$D3_DIGEST" '{models:[{name:"d3-local",provider:"vllm",
-  base_url:"http://127.0.0.1:8000/v1",model:"d3-mini",role:"decision",digest:$digest}]}' > models.vllm.local.json
+export D3_REVISION=df99bf4ca4418bc6908ee68e9b7479af1f3b8800
+jq -n --arg revision "$D3_REVISION" '{models:[{name:"d3-local",provider:"vllm",
+  base_url:"http://127.0.0.1:8000/v1",model:"d3-mini",role:"decision",revision:$revision}]}' > models.vllm.local.json
 go run ./cmd/models-configurator -config models.vllm.local.json
 ```
 
 Панель состояния проверяет имя модели через `GET /v1/models`. Эти метаданные подтверждают только доступность имени. Проверка файлов развёрнутой модели остаётся за оператором. Если vLLM требует авторизации, задайте в записи `"key_env":"VLLM_API_KEY"` и передайте ключ через окружение менеджера. Для Compose используйте приватную сеть и адрес vLLM, доступный из контейнера менеджера.
 
-В третьем терминале выполните запрос с общедоступным примером. Он сверяет ID, digest, полный набор вариантов и наличие счётчиков токенов. В ответе также виден вариант, выбранный моделью.
+В третьем терминале выполните запрос с общедоступным примером. Он сверяет ID, ревизию, полный набор вариантов и наличие счётчиков токенов. В ответе также виден вариант, выбранный моделью.
 
 ```bash
 set -o pipefail
-export D3_DIGEST=$(sha256sum /srv/model-manifests/d3-mini.sha256 | cut -d' ' -f1)
+export D3_REVISION=df99bf4ca4418bc6908ee68e9b7479af1f3b8800
 manager_api=http://127.0.0.1:8317/v1
 profile_id=$(curl -fsS "$manager_api/models" | jq -er '.data[] | select(.provider=="vllm" and .model=="d3-mini" and .role=="decision") | .id')
-jq -n --arg model "$profile_id" --arg digest "$D3_DIGEST" \
-  '{model:$model,digest:$digest,state:"Water freezes at zero degrees Celsius at standard pressure.",
+jq -n --arg model "$profile_id" \
+  '{model:$model,state:"Water freezes at zero degrees Celsius at standard pressure.",
     question:{type:"choice",instructions:"Which subject does the statement describe?",
       criteria:{physics:"A physical property",history:"A historical event"}}}' |
   curl -fsS "$manager_api/decisions" -H 'Content-Type: application/json' --data-binary @- |
-  jq -e --arg model "$profile_id" --arg digest "$D3_DIGEST" \
-    'select(.model==$model and .digest==$digest and .answer.type=="choice" and
+  jq -e --arg model "$profile_id" --arg revision "$D3_REVISION" \
+    'select(.model==$model and .revision==$revision and .answer.type=="choice" and
       (.answer.probabilities | keys)==["history","physics"] and
       (.usage.input_tokens | type)=="number" and (.usage.output_tokens | type)=="number")'
 ```
@@ -81,10 +72,10 @@ jq -n --arg model "$profile_id" --arg digest "$D3_DIGEST" \
 
 ## Запрос выбора
 
-Передайте один вопрос с вариантами и ожидаемый digest артефакта из 64 строчных шестнадцатеричных символов. В поле `model` укажите неизменяемый ID из списка менеджера.
+Передайте один вопрос с вариантами и неизменяемый ID профиля из списка менеджера в поле `model`. Для профиля vLLM, закреплённого по SHA коммита, достаточно ID. Если передать `revision`, она должна совпасть с SHA в настройках. Для существующих профилей vLLM и Ollama, закреплённых по digest артефакта, передайте `digest` из 64 строчных шестнадцатеричных символов.
 
 ```json
 {"model":"<ID профиля менеджера>","digest":"<проверенный digest артефакта>","state":"Администратор может изменить лимит платежа.","question":{"type":"choice","instructions":"Что описано в тексте?","criteria":{"a":"Разрешение","b":"Время ответа"}}}
 ```
 
-Успешный ответ содержит ID профиля, digest, вариант ответа и число токенов. Если ввод отклонён по ограничению модели, ответ содержит ту же идентичность и поле `reason`, например `input_limit`, `reserved_token` или `outside_training_context`. Ошибки платформы и провайдера возвращаются как HTTP-ошибки. Запросы выбора используют общую очередь менеджера. Распределение оценок выдаёт модель, поэтому перед использованием результата требуется ревью.
+Успешный ответ содержит ID профиля, заданную в настройках `revision` или `digest`, вариант ответа и число токенов. Если ввод отклонён по ограничению модели, ответ содержит ту же идентичность и поле `reason`, например `input_limit`, `reserved_token` или `outside_training_context`. Ошибки платформы и провайдера возвращаются как HTTP-ошибки. Запросы выбора используют общую очередь менеджера. Распределение оценок выдаёт модель, поэтому перед использованием результата требуется ревью.

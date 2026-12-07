@@ -1,6 +1,7 @@
 package status
 
 import (
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"html/template"
@@ -27,8 +28,8 @@ var historyChartLicenses string
 
 const historyPageSize = 50
 
-func RegisterHistory(mux *http.ServeMux, store *history.Store) {
-	handler := historyHandler{store: store}
+func RegisterHistory(mux *http.ServeMux, store *history.Store, panelRoot string) {
+	handler := historyHandler{store: store, panelRoot: cmp.Or(panelRoot, "./")}
 	mux.Handle("/history", handler)
 	mux.Handle("/history.json", handler)
 	mux.Handle("/history.js", handler)
@@ -37,12 +38,14 @@ func RegisterHistory(mux *http.ServeMux, store *history.Store) {
 }
 
 type historyHandler struct {
-	store *history.Store
+	store     *history.Store
+	panelRoot string
 }
 
 type historyView struct {
 	locale
 	history.Page
+	PanelRoot string
 	OlderPage bool
 }
 
@@ -87,5 +90,5 @@ func (h historyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Language", words.Lang)
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	historyPage.Execute(w, historyView{locale: words, Page: page, OlderPage: before != 0})
+	historyPage.Execute(w, historyView{locale: words, Page: page, PanelRoot: h.panelRoot, OlderPage: before != 0})
 }

@@ -1,6 +1,7 @@
 package status
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -19,8 +20,9 @@ var settingsHTML string
 var settingsPage = newPanelTemplate("settings", settingsHTML, nil)
 
 type settingsEditor struct {
-	cfg     manager.Config
-	current manager.Settings
+	cfg       manager.Config
+	current   manager.Settings
+	panelRoot string
 }
 
 type settingsRow struct {
@@ -37,13 +39,14 @@ type installedChoice struct {
 
 type settingsView struct {
 	locale
-	Parallel int
-	Rows     []settingsRow
-	Error    string
+	PanelRoot string
+	Parallel  int
+	Rows      []settingsRow
+	Error     string
 }
 
-func RegisterSettings(mux *http.ServeMux, cfg manager.Config, current manager.Settings) {
-	editor := settingsEditor{cfg: cfg, current: current}
+func RegisterSettings(mux *http.ServeMux, cfg manager.Config, current manager.Settings, panelRoot string) {
+	editor := settingsEditor{cfg: cfg, current: current, panelRoot: panelRoot}
 	mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) { editor.render(w, r, http.StatusOK, "") })
 	mux.HandleFunc("POST /settings", editor.save)
 	mux.HandleFunc("POST /settings/npu", editor.deriveNPU)
@@ -51,7 +54,12 @@ func RegisterSettings(mux *http.ServeMux, cfg manager.Config, current manager.Se
 
 func (s settingsEditor) render(w http.ResponseWriter, r *http.Request, code int, message string) {
 	words := localize(r)
-	view := settingsView{locale: words, Parallel: s.current.MaxParallel, Error: message}
+	relativeRoot := "./"
+	if r.URL.Path == "/settings/npu" {
+		// Invalid NPU uploads render this page from the nested form URL.
+		relativeRoot = "../"
+	}
+	view := settingsView{locale: words, PanelRoot: cmp.Or(s.panelRoot, relativeRoot), Parallel: s.current.MaxParallel, Error: message}
 	for i, model := range s.cfg.Models {
 		edit := s.current.Profiles[model.SettingsKey()]
 		row := settingsRow{Index: i, Model: model, Edit: edit}

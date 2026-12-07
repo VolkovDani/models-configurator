@@ -5,7 +5,7 @@
     "version": "v1",
     "description": "HTTP API for trusted applications on the same host or attached to the `models-configurator-clients` Docker network. Start with GET /v1/models and use its full profile ID as `model` in inference requests. Inference and chat token counting share a queue. The two-minute request deadline includes time spent waiting in the queue."
   },
-  "servers": [{ "url": "/" }],
+  "servers": [{ "url": "./" }],
   "tags": [
     { "name": "Models" },
     { "name": "Inference" },
@@ -17,7 +17,7 @@
         "tags": ["Models"],
         "operationId": "listModels",
         "summary": "List configured profiles",
-        "description": "Reads the configured inventory without contacting providers. An empty configuration returns an empty data array.",
+        "description": "Reads the configured inventory without contacting providers. vLLM chat profiles publish their configured max_completion_tokens ceiling and reasoning policy when present. An empty configuration returns an empty data array.",
         "responses": {
           "200": {
             "description": "Configured model profiles.",
@@ -33,6 +33,15 @@
                       "provider": "ollama",
                       "model": "qwen2.5:7b",
                       "role": "chat"
+                    },
+                    {
+                      "id": "vllm.local-vllm.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                      "object": "model",
+                      "provider": "vllm",
+                      "model": "local-snapshot",
+                      "role": "chat",
+                      "max_completion_tokens": 2048,
+                      "reasoning": { "max_thinking_token_budget": 128, "default_thinking_token_budget": 0 }
                     }
                   ]
                 }
@@ -48,7 +57,7 @@
         "tags": ["Inference"],
         "operationId": "createChatCompletion",
         "summary": "Generate a chat completion",
-        "description": "Uses a chat profile and returns one non-streaming completion. For structured output the JSON is encoded in the message content string. OpenVINO NPU requires a strict JSON Schema and uses fixed sampling. Omit temperature and top_p for NPU. NPU responses after profile lookup include X-NPU-Call-ID for diagnostics.",
+        "description": "Uses a chat profile and returns one non-streaming completion. For a vLLM chat profile with a configured ceiling, the manager forwards that ceiling when the client omits max_completion_tokens or requests a higher value. On a reasoning-capable vLLM chat profile, omit thinking_token_budget to inherit the profile policy, set it to 0 to disable thinking, or send a positive integer within the advertised numeric ceiling. For structured output the JSON is encoded in the message content string. OpenVINO NPU requires a strict JSON Schema and uses fixed sampling. Omit temperature and top_p for NPU. NPU responses after profile lookup include X-NPU-Call-ID for diagnostics.",
         "requestBody": {
           "required": true,
           "content": {
@@ -110,7 +119,7 @@
           },
           "413": { "$ref": "#/components/responses/BodyTooLarge" },
           "429": { "$ref": "#/components/responses/QueueFull" },
-          "502": { "$ref": "#/components/responses/ProviderFailure" },
+          "502": { "$ref": "#/components/responses/ChatProviderFailure" },
           "503": {
             "description": "OpenVINO NPU unavailable. Possible error codes are NPU_UNAVAILABLE, NPU_WORKER_EXIT, and NPU_RECOVERY_FAILED.",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
@@ -232,7 +241,7 @@
         "tags": ["Inference"],
         "operationId": "createDecision",
         "summary": "Score choices with a local decision model",
-        "description": "Uses a local Ollama or vLLM decision profile. Send the configured artifact digest. Ollama verifies the digest against its runtime inventory. For vLLM the deployment operator verifies the offline artifact and configures its digest. The vLLM model list identifies the served name only. A model input restriction returns HTTP 200 with a reason. Confidence and probabilities are model-reported scores and should be reviewed by the client.",
+        "description": "Uses a local Ollama or vLLM decision profile. Send the configured artifact digest for digest-pinned profiles. A vLLM profile pinned by Hugging Face commit SHA accepts the immutable model ID alone or with a matching revision. Ollama verifies the digest against its runtime inventory. For vLLM the deployment operator verifies the offline artifact and configures its revision or digest. The vLLM model list identifies the served name only. A model input restriction returns HTTP 200 with a reason. Confidence and probabilities are model-reported scores and should be reviewed by the client.",
         "requestBody": {
           "required": true,
           "content": {
@@ -378,6 +387,11 @@
         "pattern": "^[0-9a-f]{64}$",
         "description": "Artifact digest in lowercase hexadecimal without the sha256 prefix."
       },
+      "DecisionRevision": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{40}$",
+        "description": "Full Hugging Face commit SHA for a vLLM decision snapshot."
+      },
       "Provider": {
         "type": "string",
         "enum": ["ollama", "vllm", "openai-compatible", "openvino-npu", "openvino-bge"]
@@ -401,11 +415,41 @@
                 "object": { "type": "string", "const": "model" },
                 "provider": { "$ref": "#/components/schemas/Provider" },
                 "model": { "type": "string", "description": "Model name at the provider." },
-                "role": { "$ref": "#/components/schemas/ProfileRole" }
-              }
+                "role": { "$ref": "#/components/schemas/ProfileRole" },
+                "max_completion_tokens": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Configured output-token ceiling for a vLLM chat profile. The server applies its model's runtime limits. Changing the ceiling preserves the profile ID."
+                },
+                "reasoning": { "$ref": "#/components/schemas/ReasoningPolicy" }
+              },
+              "if": { "properties": { "provider": { "const": "vllm" }, "role": { "const": "chat" } } },
+              "else": { "properties": { "max_completion_tokens": false, "reasoning": false } }
             }
           }
         }
+      },
+      "ReasoningPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Deployment-declared capability. Its presence enables disabling thinking. With neither field configured, omitted requests inherit the model's own behavior. Changes preserve the profile ID.",
+        "properties": {
+          "max_thinking_token_budget": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Enables positive numeric budgets up to this ceiling and supplies the budget when the default is absent."
+          },
+          "default_thinking_token_budget": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Zero disables thinking by default. A positive default requires a configured maximum and must fit within it."
+          }
+        },
+        "if": {
+          "required": ["default_thinking_token_budget"],
+          "properties": { "default_thinking_token_budget": { "minimum": 1 } }
+        },
+        "then": { "required": ["max_thinking_token_budget"] }
       },
       "NonBlankString": {
         "type": "string",
@@ -451,7 +495,16 @@
             "items": { "$ref": "#/components/schemas/Message" }
           },
           "stream": { "type": "boolean", "const": false, "default": false },
-          "max_completion_tokens": { "type": "integer", "minimum": 1, "maximum": 16384 },
+          "max_completion_tokens": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The manager accepts up to 16384 for profiles without a configured ceiling. For vLLM chat, the manager applies any configured profile ceiling and vLLM enforces the remaining context and generation limits."
+          },
+          "thinking_token_budget": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Optional override for profiles advertising reasoning. Zero disables thinking. A positive budget must be within max_thinking_token_budget and strictly below the effective completion limit when known. Unsupported or out-of-range values return HTTP 400. Omission uses the configured default, then the configured ceiling, then the model default. The manager reduces inherited numeric budgets to leave at least one token for the answer."
+          },
           "temperature": { "type": "number", "minimum": 0, "maximum": 2 },
           "top_p": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
           "response_format": { "$ref": "#/components/schemas/ResponseFormat" }
@@ -558,10 +611,12 @@
       "DecisionRequest": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["model", "digest", "state", "question"],
+        "required": ["model", "state", "question"],
+        "not": { "required": ["digest", "revision"] },
         "properties": {
           "model": { "$ref": "#/components/schemas/ProfileId" },
           "digest": { "$ref": "#/components/schemas/ArtifactDigest" },
+          "revision": { "$ref": "#/components/schemas/DecisionRevision" },
           "state": { "$ref": "#/components/schemas/NonBlankString" },
           "question": {
             "type": "object",
@@ -583,10 +638,12 @@
       "DecisionResult": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["model", "digest", "answer", "usage"],
+        "required": ["model", "answer", "usage"],
+        "oneOf": [{ "required": ["digest"] }, { "required": ["revision"] }],
         "properties": {
           "model": { "$ref": "#/components/schemas/ProfileId" },
           "digest": { "$ref": "#/components/schemas/ArtifactDigest" },
+          "revision": { "$ref": "#/components/schemas/DecisionRevision" },
           "answer": {
             "type": "object",
             "required": ["type", "choice", "confidence", "probabilities"],
@@ -614,10 +671,12 @@
       "DecisionRestriction": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["model", "digest", "reason"],
+        "required": ["model", "reason"],
+        "oneOf": [{ "required": ["digest"] }, { "required": ["revision"] }],
         "properties": {
           "model": { "$ref": "#/components/schemas/ProfileId" },
           "digest": { "$ref": "#/components/schemas/ArtifactDigest" },
+          "revision": { "$ref": "#/components/schemas/DecisionRevision" },
           "reason": { "type": "string", "enum": ["input_limit", "reserved_token", "outside_training_context"] }
         }
       },
@@ -721,8 +780,11 @@
               "message": { "type": "string" },
               "code": {
                 "type": "string",
-                "description": "Machine-readable code for OpenVINO NPU failures.",
-                "enum": ["PROFILE_CHANGED", "NPU_UNAVAILABLE", "NPU_WORKER_EXIT", "NPU_RECOVERY_FAILED", "TIMEOUT", "INVALID_OUTPUT", "OUTPUT_TOKEN_LIMIT"]
+                "description": "Machine-readable code for OpenVINO NPU and chat provider failures.",
+                "anyOf": [
+                  { "enum": ["PROFILE_CHANGED", "NPU_UNAVAILABLE", "NPU_WORKER_EXIT", "NPU_RECOVERY_FAILED", "TIMEOUT", "INVALID_OUTPUT", "OUTPUT_TOKEN_LIMIT", "PROVIDER_UNAVAILABLE", "MODEL_UNAVAILABLE"] },
+                  { "pattern": "^PROVIDER_HTTP_[345][0-9]{2}$" }
+                ]
               }
             }
           }
@@ -735,8 +797,18 @@
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
       },
       "Forbidden": {
-        "description": "The Host, Origin, or browser fetch context was rejected.",
-        "content": { "text/plain": { "schema": { "type": "string" }, "example": "Forbidden" } }
+        "description": "The local access filter rejected the request. The response explains the first failed header check.",
+        "content": {
+          "text/plain": {
+            "schema": { "type": "string" },
+            "examples": {
+              "untrustedHost": { "value": "Forbidden: Host must be localhost, models-configurator, a loopback address, or a configured hostname\n" },
+              "duplicateOrigin": { "value": "Forbidden: at most one Origin header is allowed\n" },
+              "originMismatch": { "value": "Forbidden: Origin must match Host, including any port, and HTTPS requires a configured hostname\n" },
+              "fetchContext": { "value": "Forbidden: Sec-Fetch-Site must be same-origin or none when present\n" }
+            }
+          }
+        }
       },
       "UnknownProfile": {
         "description": "The profile ID is unknown or the profile does not support this operation.",
@@ -753,6 +825,15 @@
       "QueueFull": {
         "description": "The inference queue already contains 128 waiting requests.",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "ChatProviderFailure": {
+        "description": "An active chat provider call failed. For Ollama, vLLM, and OpenAI-compatible profiles, error.code is PROVIDER_UNAVAILABLE for a transport failure, MODEL_UNAVAILABLE for a missing, ambiguous, or changed Ollama binding, INVALID_OUTPUT for invalid or rejected output, OUTPUT_TOKEN_LIMIT when the completion limit is reached before assistant content, TIMEOUT for an active call deadline or transport timeout, or PROVIDER_HTTP_### for an upstream HTTP status from 300 through 599. The message is generic. OpenVINO NPU returns OUTPUT_TOKEN_LIMIT when generation reaches the effective completion token cap, or INVALID_OUTPUT for other rejected output.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "example": { "error": { "message": "model provider failed", "code": "PROVIDER_HTTP_429" } }
+          }
+        }
       },
       "ProviderFailure": {
         "description": "The provider call failed or returned invalid output. OpenVINO NPU returns OUTPUT_TOKEN_LIMIT when generation reaches the effective completion token cap, or INVALID_OUTPUT for other rejected output.",

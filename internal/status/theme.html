@@ -1,6 +1,6 @@
 {{define "theme-head"}}<meta name="color-scheme" content="light dark">
-<script src="/theme.js"></script>
-<link rel="stylesheet" href="/theme.css">{{end}}
+<script src="{{.}}theme.js"></script>
+<link rel="stylesheet" href="{{.}}theme.css">{{end}}
 
 {{define "theme-picker"}}<div class="theme-picker" hidden>
 <label for="panel-theme">{{.Label "theme"}}</label>

@@ -2,7 +2,7 @@
 
 [Русская версия](decision-models.ru.md)
 
-Configure a model with role `decision` to expose `POST /v1/decisions`. The manager supports local Ollama 0.40.16 decision models pinned by the digest reported by `/api/tags` and D3 through vLLM with an operator-configured digest. Project Creator supplies the question, interprets the returned model scores and owns review policy.
+Configure a model with role `decision` to expose `POST /v1/decisions`. The manager supports local Ollama 0.40.16 decision models pinned by the digest reported by `/api/tags` and D3 through vLLM with an operator-configured Hugging Face commit SHA or artifact digest. Project Creator supplies the question, interprets the returned model scores and owns review policy.
 
 ## Start a local Ollama runtime
 
@@ -29,50 +29,41 @@ Start or recreate the manager with `docker compose up -d --build --force-recreat
 
 ## Serve D3 with local vLLM
 
-This Linux example uses a native manager and vLLM 0.34.0 on the same host, Bash, GNU coreutils and jq. On a connected staging machine, prepare a vLLM build compatible with the target device and a complete reviewed D3 snapshot, including weights, tokenizer and configuration. Serve the model directory read-only. [Example pinned D3-mini (4B) revision](https://huggingface.co/vllm-sr/d3-mini/tree/df99bf4ca4418bc6908ee68e9b7479af1f3b8800) · [vLLM 0.34.0 decision protocol](https://docs.vllm.ai/en/v0.34.0/models/structured_decisions_models/)
+This Linux example uses a native manager and vLLM 0.34.0 on the same host, Bash and jq. On a connected staging machine, prepare a vLLM build compatible with the target device and a complete reviewed D3 snapshot, including weights, tokenizer and configuration. Serve the model directory read-only. [Example pinned D3-mini (4B) revision](https://huggingface.co/vllm-sr/d3-mini/tree/df99bf4ca4418bc6908ee68e9b7479af1f3b8800) · [vLLM 0.34.0 decision protocol](https://docs.vllm.ai/en/v0.34.0/models/structured_decisions_models/)
 
-On the staging machine, record a sorted manifest of every file in the reviewed snapshot in an existing directory outside it. Transfer this manifest through a trusted channel along with an exact copy of the snapshot.
-
-```bash
-set -e -o pipefail
-(cd /srv/models/d3-mini && find -L . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > /srv/model-manifests/d3-mini.sha256
-```
-
-On the offline host, verify the files and start the server in the first terminal.
+Transfer an exact copy of the selected commit snapshot to the offline host. Start the server from that directory in the first terminal.
 
 ```bash
 export D3_DIR=/srv/models/d3-mini
-export D3_MANIFEST=/srv/model-manifests/d3-mini.sha256
-(cd "$D3_DIR" && sha256sum --strict --check "$D3_MANIFEST") &&
 HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 vllm serve "$D3_DIR" \
   --served-model-name d3-mini --host 127.0.0.1 --port 8000
 ```
 
-In a second terminal, create a separate example configuration and run the manager from its source directory. For an existing installation, add the entry to its current `models` array. The manifest SHA-256 binds the profile to the files reviewed by the operator. When weights, tokenizer or configuration change, regenerate the manifest and update the manager and clients with the new digest.
+In a second terminal, create a separate example configuration and run the manager from its source directory. For an existing installation, add the entry to its current `models` array. Set `revision` to the full Hugging Face commit SHA (40 lowercase hexadecimal characters). The example uses the snapshot linked above. When deploying another snapshot, update the revision and select the new profile ID in your client.
 
 ```bash
-export D3_DIGEST=$(sha256sum /srv/model-manifests/d3-mini.sha256 | cut -d' ' -f1)
-jq -n --arg digest "$D3_DIGEST" '{models:[{name:"d3-local",provider:"vllm",
-  base_url:"http://127.0.0.1:8000/v1",model:"d3-mini",role:"decision",digest:$digest}]}' > models.vllm.local.json
+export D3_REVISION=df99bf4ca4418bc6908ee68e9b7479af1f3b8800
+jq -n --arg revision "$D3_REVISION" '{models:[{name:"d3-local",provider:"vllm",
+  base_url:"http://127.0.0.1:8000/v1",model:"d3-mini",role:"decision",revision:$revision}]}' > models.vllm.local.json
 go run ./cmd/models-configurator -config models.vllm.local.json
 ```
 
 The status panel checks the served name with `GET /v1/models`. This metadata confirms name availability only. The operator verifies the deployed files. If vLLM requires authentication, add `"key_env":"VLLM_API_KEY"` to the profile and pass the key in the manager environment. For Compose, use a private network and an address reachable from the manager container.
 
-In a third terminal, submit a public example. This checks the profile ID, digest, complete set of options and presence of token counts. The response includes the model’s selected option.
+In a third terminal, submit a public example. This checks the profile ID, revision, complete set of options and presence of token counts. The response includes the model’s selected option.
 
 ```bash
 set -o pipefail
-export D3_DIGEST=$(sha256sum /srv/model-manifests/d3-mini.sha256 | cut -d' ' -f1)
+export D3_REVISION=df99bf4ca4418bc6908ee68e9b7479af1f3b8800
 manager_api=http://127.0.0.1:8317/v1
 profile_id=$(curl -fsS "$manager_api/models" | jq -er '.data[] | select(.provider=="vllm" and .model=="d3-mini" and .role=="decision") | .id')
-jq -n --arg model "$profile_id" --arg digest "$D3_DIGEST" \
-  '{model:$model,digest:$digest,state:"Water freezes at zero degrees Celsius at standard pressure.",
+jq -n --arg model "$profile_id" \
+  '{model:$model,state:"Water freezes at zero degrees Celsius at standard pressure.",
     question:{type:"choice",instructions:"Which subject does the statement describe?",
       criteria:{physics:"A physical property",history:"A historical event"}}}' |
   curl -fsS "$manager_api/decisions" -H 'Content-Type: application/json' --data-binary @- |
-  jq -e --arg model "$profile_id" --arg digest "$D3_DIGEST" \
-    'select(.model==$model and .digest==$digest and .answer.type=="choice" and
+  jq -e --arg model "$profile_id" --arg revision "$D3_REVISION" \
+    'select(.model==$model and .revision==$revision and .answer.type=="choice" and
       (.answer.probabilities | keys)==["history","physics"] and
       (.usage.input_tokens | type)=="number" and (.usage.output_tokens | type)=="number")'
 ```
@@ -81,10 +72,10 @@ The manager forwards one text state and a `choice` question with instructions an
 
 ## Request a decision
 
-Send one choice question and include the expected artifact digest as 64 lowercase hexadecimal characters. Use the immutable ID from the manager inventory for `model`.
+Send one choice question with the immutable profile ID from the manager inventory in `model`. For a vLLM profile pinned by commit SHA, the ID suffices. If supplied, `revision` must match the configured SHA. Existing vLLM and Ollama profiles pinned by artifact digest require `digest` in the request as 64 lowercase hexadecimal characters.
 
 ```json
 {"model":"<manager profile ID>","digest":"<verified artifact digest>","state":"Администратор может изменить лимит платежа.","question":{"type":"choice","instructions":"What does the text describe?","criteria":{"a":"A permission","b":"A response time"}}}
 ```
 
-A successful response includes the profile ID, digest, answer and token usage. An input rejected by a measured model guard instead returns the same identity with a `reason` such as `input_limit`, `reserved_token` or `outside_training_context`. Platform or provider failures use an HTTP error. Decision calls share the manager's inference queue. The distribution is a model output and needs review before it is used as a decision.
+A successful response includes the profile ID, configured `revision` or `digest`, answer and token usage. An input rejected by a measured model guard instead returns the same identity with a `reason` such as `input_limit`, `reserved_token` or `outside_training_context`. Platform or provider failures use an HTTP error. Decision calls share the manager's inference queue. The distribution is a model output and needs review before it is used as a decision.

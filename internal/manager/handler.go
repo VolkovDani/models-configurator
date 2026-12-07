@@ -21,6 +21,8 @@ const (
 	bgeOperation        = "bge_encode"
 )
 
+const maxDefaultChatCompletionTokens = 16384
+
 // InferenceEndpoint reports the HTTP method and path for a recorded operation.
 func InferenceEndpoint(operation string) string {
 	switch operation {
@@ -38,11 +40,13 @@ func InferenceEndpoint(operation string) string {
 }
 
 type inventoryItem struct {
-	ID       string `json:"id"`
-	Object   string `json:"object"`
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Role     string `json:"role"`
+	ID                  string           `json:"id"`
+	Object              string           `json:"object"`
+	Provider            string           `json:"provider"`
+	Model               string           `json:"model"`
+	Role                string           `json:"role"`
+	MaxCompletionTokens *int             `json:"max_completion_tokens,omitempty"`
+	Reasoning           *ReasoningPolicy `json:"reasoning,omitempty"`
 }
 
 func New(cfg Config) (http.Handler, error) {
@@ -74,7 +78,15 @@ func NewWithHistory(cfg Config, maxParallel int, record func(history.Call)) (htt
 			}
 		}
 		id := m.ID()
-		entries = append(entries, inventoryItem{id, "model", m.Provider, m.Model, m.Role})
+		entries = append(entries, inventoryItem{
+			ID:                  id,
+			Object:              "model",
+			Provider:            m.Provider,
+			Model:               m.Model,
+			Role:                m.Role,
+			MaxCompletionTokens: m.MaxCompletionTokens,
+			Reasoning:           m.Reasoning,
+		})
 		target := upstream{base: strings.TrimRight(m.BaseURL, "/"), key: key, client: client}
 		if m.Provider == NPUProvider || m.Provider == BGEProvider {
 			var err error
@@ -93,10 +105,14 @@ func NewWithHistory(cfg Config, maxParallel int, record func(history.Call)) (htt
 	})
 	serveChat := func(operation string, invoke func(provider, context.Context, chatRequestBody) (any, error)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			var in chatRequestBody
-			if !readInput(w, r, &in) {
+			var input struct {
+				chatRequestBody
+				ThinkingTokenBudget json.RawMessage `json:"thinking_token_budget"`
+			}
+			if !readInput(w, r, &input) {
 				return
 			}
+			in := input.chatRequestBody
 			if !in.valid() {
 				fail(w, http.StatusBadRequest, "invalid chat request")
 				return
@@ -105,6 +121,19 @@ func NewWithHistory(cfg Config, maxParallel int, record func(history.Call)) (htt
 			if !ok {
 				return
 			}
+			if limit := in.MaxCompletionTokens; limit != nil && *limit > maxDefaultChatCompletionTokens && p.model.MaxCompletionTokens == nil {
+				fail(w, http.StatusBadRequest, "invalid chat request")
+				return
+			}
+			if limit := p.model.MaxCompletionTokens; limit != nil && (in.MaxCompletionTokens == nil || *in.MaxCompletionTokens > *limit) {
+				in.MaxCompletionTokens = limit
+			}
+			budget, err := p.model.Reasoning.budget(input.ThinkingTokenBudget, in.MaxCompletionTokens)
+			if err != nil {
+				fail(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			in.thinkingBudget = budget
 			if p.model.Provider == NPUProvider && (in.ResponseFormat == nil || in.TopP != nil || in.Temperature != nil) {
 				fail(w, http.StatusBadRequest, "OpenVINO NPU requires strict JSON schema output and uses fixed sampling")
 				return
@@ -146,8 +175,8 @@ func NewWithHistory(cfg Config, maxParallel int, record func(history.Call)) (htt
 		if !ok {
 			return
 		}
-		if strings.TrimPrefix(p.model.Digest, "sha256:") != in.Digest {
-			fail(w, http.StatusBadRequest, "decision digest does not match configured model")
+		if string(in.Digest) != strings.TrimPrefix(p.model.Digest, "sha256:") || (in.Revision != "" && string(in.Revision) != p.model.Revision) {
+			fail(w, http.StatusBadRequest, "decision identity does not match configured model")
 			return
 		}
 		queue.run(w, r, p, decisionOperation, func(ctx context.Context) (any, error) { return p.decide(ctx, in) })
@@ -227,6 +256,13 @@ func (d *dispatcher) run(w http.ResponseWriter, r *http.Request, p provider, ope
 		}
 	}
 	code, body := inferenceResponse(ctx, p, result, err)
+	if code == http.StatusBadGateway && operation == chatOperation && p.model.Provider != NPUProvider {
+		failure, reason, upstream := chatFailureDetails(err)
+		if recorder, ok := w.(interface{ LogChatFailure(string, int) }); ok {
+			recorder.LogChatFailure(reason, upstream)
+		}
+		body = codedErrorBody("model provider failed", failure)
+	}
 	if d.record != nil && operation != tokenCountOperation {
 		if err != nil {
 			usage = tokenUsage{}
@@ -336,6 +372,7 @@ type responseFormat struct {
 	} `json:"json_schema"`
 }
 type chatRequestBody struct {
+	thinkingBudget      *int
 	Model               string          `json:"model"`
 	Messages            []message       `json:"messages"`
 	Stream              bool            `json:"stream"`
@@ -349,7 +386,7 @@ func (in chatRequestBody) valid() bool {
 	if in.Stream || len(in.Messages) == 0 || len(in.Messages) > 128 {
 		return false
 	}
-	if in.MaxCompletionTokens != nil && (*in.MaxCompletionTokens < 1 || *in.MaxCompletionTokens > 16384) {
+	if in.MaxCompletionTokens != nil && *in.MaxCompletionTokens < 1 {
 		return false
 	}
 	if in.Temperature != nil && (*in.Temperature < 0 || *in.Temperature > 2) {

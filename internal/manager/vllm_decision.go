@@ -8,7 +8,7 @@ import (
 )
 
 // vLLM exposes the served model name and context length. The local deployment
-// operator pins the artifact digest; the inventory does not report weight hashes.
+// operator pins the snapshot revision or artifact digest in the manager.
 func (p provider) vllmDecisionContext(ctx context.Context) (int, error) {
 	var models struct {
 		Object string                       `json:"object"`
@@ -69,7 +69,7 @@ func (res *vllmDecisionResponse) UnmarshalJSON(data []byte) error {
 }
 
 func (p provider) vllmDecision(ctx context.Context, in decisionRequest) (decisionReply, error) {
-	out := decisionReply{Model: in.Model, Digest: in.Digest}
+	out := p.model.decisionReply()
 	if measuredDecisionProfiles[d3DecisionDigest].hasReservedToken(in) {
 		out.Reason = "reserved_token"
 		return out, nil

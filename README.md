@@ -57,7 +57,13 @@ The base `models.json` still defines providers, endpoints and credential referen
 
 Open [Swagger UI](http://127.0.0.1:8317/docs/) from the status panel or directly to browse endpoint schemas, review examples and try requests. Download [OpenAPI JSON](http://127.0.0.1:8317/openapi.json) to import the contract into a client tool. The service includes the UI assets and works offline.
 
+For a gateway that uses the `XSRF-TOKEN` cookie, Swagger UI sends it as `X-XSRF-TOKEN` on unsafe requests to its own same-origin versioned API. If the mounted panel opens without the cookie, Swagger can obtain it from an optional `/login` route on that origin.
+
+When a trusted reverse proxy mounts the panel at `/models-configurator`, set `MODELS_UI_BASE_PATH=/models-configurator` in the manager and strip that prefix before forwarding requests. The panel uses that path for its scripts, styles, links and forms, including when opened without a trailing slash. Swagger redirects its bare `docs` URL to the prefixed directory and loads the OpenAPI specification there. With the variable unset, relative links also support a proxy that uses a trailing slash for the panel home and Swagger directory. The manager applies the local access checks to these requests.
+
 Read an immutable profile ID from `GET /v1/models` and send it in the request's `model` field. Local clients use `http://127.0.0.1:8317/v1`. Containers can join the `models-configurator-clients` network and use `http://models-configurator:8317/v1`. Only attach trusted applications: clients on this network can use all configured profiles, including billable external ones. For Project Creator select the openai-compatible runtime for each active role, paste its profile ID, and set `PROJECT_CREATOR_MODELS_NETWORK=models-configurator-clients` in its private configuration.
+
+If the manager returns HTTP 403, the plain-text response identifies the first failed check. `Host` must be `localhost`, `models-configurator`, a loopback address, or a hostname in `MODELS_ALLOWED_HOSTS`. The request may include at most one `Origin` header. A non-empty value must match `http://<Host>` or, for a configured hostname, `https://<Host>`, including any port. A non-empty `Sec-Fetch-Site` must be `same-origin` or `none`.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -68,6 +74,19 @@ Read an immutable profile ID from `GET /v1/models` and send it in the request's 
 | `POST /v1/decisions` | Score a choice question with a configured Ollama or vLLM decision profile. |
 | `GET /status`, `GET /` | Inspect provider metadata, availability and last check. The status page never runs inference. Ollama installation and current loading are reported separately. |
 
+### Use the Ingress hostname
+
+Set `MODELS_ALLOWED_HOSTS` in the manager container to the same hostname as the Ingress rule and forward the original `Host` header. For a Helm chart that stores the hostname in `ingress.host`, use this entry in the Deployment container's `env`:
+
+```yaml
+- name: MODELS_ALLOWED_HOSTS
+  value: {{ .Values.ingress.host | quote }}
+```
+
+Provide exact hostnames separated by commas. Each hostname must omit the scheme, port, path, and wildcard. Invalid configuration stops startup. The manager also accepts `localhost`, `models-configurator`, and loopback addresses. For explicitly configured hosts, a browser `Origin` may use HTTP or HTTPS and must match the request's `Host`, including any port. Keep access restricted to trusted clients at the Ingress.
+
+### Try the API
+
 For example, run a second local client with a configured embedding ID:
 
 ```bash
@@ -75,7 +94,73 @@ curl -sS http://127.0.0.1:8317/v1/embeddings -H 'Content-Type: application/json'
   -d '{"model":"<embedding-profile-id>","input":["hello"],"encoding_format":"float"}'
 ```
 
-For an offline vLLM server, set `provider: "vllm"` and use a base URL ending in `/v1`. For D3 decisions, pin the SHA-256 of your reviewed artifacts. For chat or embeddings, supply the deployment revision. [Local decision model setup and smoke test](docs/decision-models.md)
+For an offline vLLM server, set `provider: "vllm"` and use a base URL ending in `/v1`. For D3 decisions, pin the full Hugging Face commit SHA in `revision` or the SHA-256 of your reviewed artifacts in `digest`. For chat or embeddings, supply the deployment revision. [Local decision model setup and smoke test](docs/decision-models.md)
+
+For a vLLM chat profile, set `max_completion_tokens` to a positive integer directly in its `models.json` entry, for example `"max_completion_tokens": 2048`. `GET /v1/models` publishes the configured ceiling. Clients can request a smaller limit. If a chat request omits the limit or exceeds the ceiling, the manager forwards the ceiling to vLLM. Profiles without a configured ceiling continue to accept request limits up to 16384 and preserve omission when the client supplies no limit. Changing the ceiling preserves the profile ID. vLLM applies its own limits based on the remaining context and the model’s generation settings.
+
+### Set a vLLM reasoning budget
+
+Declare the controls supported by the deployed model, template and vLLM version in the chat profile in `models.json`. For example, the following profile allows up to 128 thinking tokens within a total completion of 1024 tokens and turns thinking off by default. Replace the serving name and revision with those of the deployment. Enable numeric budgets only after verifying that the runtime recognizes the reasoning boundaries for the selected parser. [vLLM 0.28.0 thinking budget control](https://docs.vllm.ai/en/v0.28.0/features/reasoning_outputs/#thinking-budget-control)
+
+```json
+{
+  "name": "nemotron-chat",
+  "provider": "vllm",
+  "base_url": "http://localhost:8000/v1",
+  "model": "nemotron-serving-name",
+  "revision": "deployment-1",
+  "role": "chat",
+  "max_completion_tokens": 1024,
+  "reasoning": { "max_thinking_token_budget": 128, "default_thinking_token_budget": 0 }
+}
+```
+
+`GET /v1/models` publishes the same `reasoning` object. An absent object means clients must omit `thinking_token_budget`. An empty object supports disabling reasoning. A positive `max_thinking_token_budget` also enables numeric overrides. Operators may set the default to zero or to a positive integer within that maximum. Changing this policy preserves the profile ID.
+
+| Client's `thinking_token_budget` | Manager behavior |
+| --- | --- |
+| Omitted | Use the configured default, then the ceiling, then the model's own behavior. Reduce an inherited numeric budget to at most the effective completion limit minus one when that limit is known. |
+| `0` | Set `chat_template_kwargs.enable_thinking` to `false` and omit the upstream numeric budget. |
+| Positive integer | Set `chat_template_kwargs.enable_thinking` to `true` and forward `thinking_token_budget` at the top level. The value must fit the reasoning ceiling and leave at least one token within the known total limit for the answer. |
+
+The manager returns HTTP 400 before inference for an unsupported or out-of-range override. On a profile without a reasoning policy, omitted requests keep their existing upstream payload.
+
+To check a Nemotron 3.5 Lightning deployment explicitly, set `PROFILE_ID` to its full inventory ID and run this Bash example with `jq`. Both requests use the same synthetic requirement and strict summary schema.
+
+```bash
+(
+  set -e -o pipefail
+  for budget in 0 128; do
+    jq -nc --arg model "${PROFILE_ID:?Set PROFILE_ID}" --argjson budget "$budget" '{
+      model: $model, max_completion_tokens: 1024, thinking_token_budget: $budget,
+      messages: [{role:"user", content:"Summarize in one sentence: A project owner can export approved requirements as CSV."}],
+      response_format: {type:"json_schema", json_schema:{name:"summary", strict:true,
+        schema:{type:"object", properties:{summary:{type:"string"}}, required:["summary"], additionalProperties:false}}}
+    }' | curl -fsS "${MANAGER_URL:-http://127.0.0.1:8317}/v1/chat/completions" \
+      -H 'Content-Type: application/json' --data-binary @- |
+      jq -e --argjson budget "$budget" '.choices[0] | select(.finish_reason == "stop") |
+        .message.content | fromjson | select(keys == ["summary"] and (.summary | type == "string" and test("\\S"))) |
+        {requested_thinking_tokens:$budget, visible_summary_valid:true}'
+  done
+)
+```
+
+At the provider, verify that the two requests received `enable_thinking=false` and `enable_thinking=true` respectively, and that only the second received the top-level budget of 128. Record the reported prompt, completion and reasoning token counts when available. The normalized manager reply exposes the visible answer. Missing reasoning usage is unknown.
+
+### Diagnose chat provider failures
+
+For Ollama, vLLM and OpenAI-compatible profiles, a provider failure during `POST /v1/chat/completions` returns HTTP 502 with a generic message and a machine-readable `error.code`.
+
+| Code | Meaning |
+| --- | --- |
+| `PROVIDER_UNAVAILABLE` | The manager could not connect to the provider or the response transfer failed. |
+| `MODEL_UNAVAILABLE` | The pinned Ollama binding was missing, ambiguous, or changed. |
+| `INVALID_OUTPUT` | The provider response was invalid or the manager rejected the completion. |
+| `OUTPUT_TOKEN_LIMIT` | The provider reached the completion token limit before returning assistant content. |
+| `TIMEOUT` | The active call exceeded its deadline or the transport timed out. |
+| `PROVIDER_HTTP_###` | The provider returned the indicated HTTP status from 300 through 599. For example, `PROVIDER_HTTP_429` reports an upstream rate limit. |
+
+An inference deadline reached while waiting in the queue returns HTTP 504. [OpenVINO NPU limits and diagnostics](docs/npu.md#api-and-diagnostics).
 
 ### Check the chat token budget
 
@@ -85,11 +170,19 @@ Send the intended completion body to `POST /v1/chat/token-count`, including the 
 - Ollama with an explicit `ollama_chat.context_tokens` returns `exact: false` using message and optional schema bytes with allowances for chat formatting. The configured context minus the requested or default completion limit is the input budget. The estimate is conservative for typical templates and actual model limits still apply during generation.
 - Ollama without an explicit context or sufficient room for the output reserve and vLLM or OpenAI-compatible chat profiles return HTTP 501 with `TOKEN_COUNT_UNSUPPORTED`. Use a client-side fallback when counting is unavailable. Token counting runs without generating a completion or contacting external providers.
 
+## HTTP request logs
+
+The server writes one JSON `http_request` event to standard error for each HTTP request that reaches the handler. Each event includes `service`, `method`, `route`, `status`, `duration_ms` and `request_id`. `route` uses a fixed endpoint name or `unmatched`. Local access denials add a `reason` code of `untrusted_host`, `duplicate_origin`, `origin_mismatch` or `invalid_fetch_site`. An interrupted handler records `handler_aborted` with status `0` if it sent no status. The event contains request metadata only.
+
+For an HTTP 502 on a non-NPU chat profile, the request log includes a diagnostic `reason` and the numeric `upstream_status` when available. For example, the response code `OUTPUT_TOKEN_LIMIT` has the log reason `completion_limit_before_answer` when the provider reached its length limit before returning assistant content. Provider responses are omitted from the log.
+
+Use the server-generated `X-Request-ID` response header to find the corresponding log entry. With Compose, view these events with `docker compose logs models-configurator`.
+
 ## Model call history
 
 Open **Model call history** from the status panel or visit http://127.0.0.1:8317/history. The table shows the start time (UTC), pinned model profile and provider, operation, result, HTTP status, duration, and reported input and output token counts. Duration starts when the adapter receives the request, after any queue wait. A dash marks an unavailable count. Scroll down or use **Load more** for earlier calls.
 
-The **Duration and tokens** chart plots token count on the horizontal axis and call duration in milliseconds on the vertical axis. Select an operation and an available count (input, output, or total) to compare profiles. The total requires both counts. Each point represents one call with the selected count. The chart updates as earlier calls load and runs locally from an embedded Recharts bundle.
+The **Duration and tokens** chart plots token count on the horizontal axis and call duration in milliseconds on the vertical axis. Select an operation and an available count (input, output, or total) to compare profiles. The total requires both counts. Each point represents one call with the selected count. The chart updates as earlier calls load and runs locally from an embedded Recharts bundle served under the panel URL, including behind an HTTPS reverse proxy.
 
 The manager records chat, embedding, decision, and BGE-M3 calls after they reach the adapter. Refusals and failures appear in the table. Token budget checks, provider probes, invalid requests, and requests rejected or canceled while waiting are excluded. When available, the manager records counts reported by Ollama, the compatible provider, or the local runtime. Embedding and BGE-M3 calls have an input count when available. Older records and workers without counts show a dash. History stores only operational metadata and token counts. Trusted clients with network access can read it.
 

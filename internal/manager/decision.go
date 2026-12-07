@@ -27,9 +27,22 @@ type decisionQuestion struct {
 	Criteria     map[string]string `json:"criteria"`
 }
 
+// Distinguish an omitted pin from a supplied empty or null identity.
+type decisionPin string
+
+func (pin *decisionPin) UnmarshalJSON(data []byte) error {
+	var value string
+	if err := json.Unmarshal(data, &value); err != nil || value == "" {
+		return errors.New("invalid decision model pin")
+	}
+	*pin = decisionPin(value)
+	return nil
+}
+
 type decisionRequest struct {
 	Model    string           `json:"model"`
-	Digest   string           `json:"digest"`
+	Digest   decisionPin      `json:"digest,omitempty"`
+	Revision decisionPin      `json:"revision,omitempty"`
 	State    string           `json:"state"`
 	Question decisionQuestion `json:"question"`
 }
@@ -44,7 +57,7 @@ func (in *decisionRequest) UnmarshalJSON(data []byte) error {
 
 func (in decisionRequest) valid() bool {
 	q := in.Question
-	if in.Model == "" || len(in.Digest) != 64 || !digestPattern.MatchString(in.Digest) || strings.TrimSpace(in.State) == "" ||
+	if in.Model == "" || strings.TrimSpace(in.State) == "" ||
 		q.Type != "choice" || q.Instructions == nil || len(q.Criteria) < 2 {
 		return false
 	}
@@ -69,11 +82,16 @@ type decisionUsage struct {
 }
 
 type decisionReply struct {
-	Model  string          `json:"model"`
-	Digest string          `json:"digest"`
-	Answer *decisionAnswer `json:"answer,omitempty"`
-	Usage  *decisionUsage  `json:"usage,omitempty"`
-	Reason string          `json:"reason,omitempty"`
+	Model    string          `json:"model"`
+	Digest   string          `json:"digest,omitempty"`
+	Revision string          `json:"revision,omitempty"`
+	Answer   *decisionAnswer `json:"answer,omitempty"`
+	Usage    *decisionUsage  `json:"usage,omitempty"`
+	Reason   string          `json:"reason,omitempty"`
+}
+
+func (m Model) decisionReply() decisionReply {
+	return decisionReply{Model: m.ID(), Digest: strings.TrimPrefix(m.Digest, "sha256:"), Revision: m.Revision}
 }
 
 type ollamaDecisionReply struct {
@@ -95,7 +113,7 @@ func (out *ollamaDecisionReply) UnmarshalJSON(data []byte) error {
 type decisionFields map[string]decisionFields
 
 var decisionRequestFields = decisionFields{
-	"model": nil, "digest": nil, "state": nil,
+	"model": nil, "digest": nil, "revision": nil, "state": nil,
 	"question": {"type": nil, "instructions": nil, "criteria": nil},
 }
 
@@ -274,8 +292,8 @@ func (p provider) decide(ctx context.Context, in decisionRequest) (decisionReply
 	if p.model.Provider == VLLMProvider {
 		return p.vllmDecision(ctx, in)
 	}
-	out := decisionReply{Model: in.Model, Digest: in.Digest}
-	measured := measuredDecisionProfiles[in.Digest]
+	out := p.model.decisionReply()
+	measured := measuredDecisionProfiles[out.Digest]
 	if measured.hasReservedToken(in) {
 		out.Reason = "reserved_token"
 		return out, nil
