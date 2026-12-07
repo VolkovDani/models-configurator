@@ -61,7 +61,7 @@ When a trusted reverse proxy mounts the panel at `/models-configurator`, set `MO
 
 Read an immutable profile ID from `GET /v1/models` and send it in the request's `model` field. Local clients use `http://127.0.0.1:8317/v1`. Containers can join the `models-configurator-clients` network and use `http://models-configurator:8317/v1`. Only attach trusted applications: clients on this network can use all configured profiles, including billable external ones. For Project Creator select the openai-compatible runtime for each active role, paste its profile ID, and set `PROJECT_CREATOR_MODELS_NETWORK=models-configurator-clients` in its private configuration.
 
-If the manager returns HTTP 403, the plain-text response identifies the first failed check. `Host` must be `localhost`, `models-configurator`, or a loopback address. The request may include at most one `Origin` header, and any non-empty value must match `http://<Host>` including the port, if present. A non-empty `Sec-Fetch-Site` must be `same-origin` or `none`.
+If the manager returns HTTP 403, the plain-text response identifies the first failed check. `Host` must be `localhost`, `models-configurator`, a loopback address, or a hostname in `MODELS_ALLOWED_HOSTS`. The request may include at most one `Origin` header. A non-empty value must match `http://<Host>` or, for a configured hostname, `https://<Host>`, including any port. A non-empty `Sec-Fetch-Site` must be `same-origin` or `none`.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -71,6 +71,19 @@ If the manager returns HTTP 403, the plain-text response identifies the first fa
 | `POST /v1/embeddings` | Float vectors for input text, with the selected profile's dimension. Project Creator needs 1024 components. |
 | `POST /v1/decisions` | Score a choice question with a configured Ollama or vLLM decision profile. |
 | `GET /status`, `GET /` | Inspect provider metadata, availability and last check. The status page never runs inference. Ollama installation and current loading are reported separately. |
+
+### Use the Ingress hostname
+
+Set `MODELS_ALLOWED_HOSTS` in the manager container to the same hostname as the Ingress rule and forward the original `Host` header. For a Helm chart that stores the hostname in `ingress.host`, use this entry in the Deployment container's `env`:
+
+```yaml
+- name: MODELS_ALLOWED_HOSTS
+  value: {{ .Values.ingress.host | quote }}
+```
+
+Provide exact hostnames separated by commas. Each hostname must omit the scheme, port, path, and wildcard. Invalid configuration stops startup. The manager also accepts `localhost`, `models-configurator`, and loopback addresses. For explicitly configured hosts, a browser `Origin` may use HTTP or HTTPS and must match the request's `Host`, including any port. Keep access restricted to trusted clients at the Ingress.
+
+### Try the API
 
 For example, run a second local client with a configured embedding ID:
 

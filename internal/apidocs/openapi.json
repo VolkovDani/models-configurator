@@ -799,9 +799,9 @@
           "text/plain": {
             "schema": { "type": "string" },
             "examples": {
-              "untrustedHost": { "value": "Forbidden: Host must be localhost, models-configurator, or a loopback address\n" },
+              "untrustedHost": { "value": "Forbidden: Host must be localhost, models-configurator, a loopback address, or a configured hostname\n" },
               "duplicateOrigin": { "value": "Forbidden: at most one Origin header is allowed\n" },
-              "originMismatch": { "value": "Forbidden: Origin must match http://<Host>, including any port\n" },
+              "originMismatch": { "value": "Forbidden: Origin must match Host, including any port, and HTTPS requires a configured hostname\n" },
               "fetchContext": { "value": "Forbidden: Sec-Fetch-Site must be same-origin or none when present\n" }
             }
           }
