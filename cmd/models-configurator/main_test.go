@@ -89,7 +89,7 @@ func TestServiceAccessErrors(t *testing.T) {
 		{
 			name: "untrusted host before route lookup",
 			url:  "http://other.example:8317/models",
-			body: "Forbidden: Host must be localhost, models-configurator, or a loopback address\n",
+			body: "Forbidden: Host must be localhost, models-configurator, a loopback address, or a configured hostname\n",
 		},
 		{
 			name:    "duplicate origin",
@@ -101,7 +101,7 @@ func TestServiceAccessErrors(t *testing.T) {
 			name:    "origin mismatch",
 			url:     "http://localhost:8317/v1/models",
 			headers: http.Header{"Origin": {"https://localhost:8317"}},
-			body:    "Forbidden: Origin must match http://<Host>, including any port\n",
+			body:    "Forbidden: Origin must match Host, including any port, and HTTPS requires a configured hostname\n",
 		},
 		{
 			name:    "disallowed fetch context",

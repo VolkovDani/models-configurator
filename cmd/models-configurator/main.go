@@ -132,6 +132,10 @@ func service(cfg manager.Config) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	allowedHosts, err := parseAllowedHosts(os.Getenv("MODELS_ALLOWED_HOSTS"))
+	if err != nil {
+		return nil, err
+	}
 	limit, err := parallelRequestLimit()
 	if err != nil {
 		return nil, err
@@ -168,5 +172,5 @@ func service(cfg manager.Config) (http.Handler, error) {
 	status.RegisterSettings(mux, cfg, settings, panelRoot)
 	mux.Handle("/", status.New(active, panelRoot))
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	return logRequests(localAccess(mux), logger), nil
+	return logRequests(localAccess(mux, allowedHosts), logger), nil
 }
