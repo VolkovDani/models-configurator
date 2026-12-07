@@ -140,6 +140,12 @@ Send the intended completion body to `POST /v1/chat/token-count`, including the 
 - Ollama with an explicit `ollama_chat.context_tokens` returns `exact: false` using message and optional schema bytes with allowances for chat formatting. The configured context minus the requested or default completion limit is the input budget. The estimate is conservative for typical templates and actual model limits still apply during generation.
 - Ollama without an explicit context or sufficient room for the output reserve and vLLM or OpenAI-compatible chat profiles return HTTP 501 with `TOKEN_COUNT_UNSUPPORTED`. Use a client-side fallback when counting is unavailable. Token counting runs without generating a completion or contacting external providers.
 
+## HTTP request logs
+
+The server writes one JSON `http_request` event to standard error for each HTTP request that reaches the handler. Each event includes `service`, `method`, `route`, `status`, `duration_ms` and `request_id`. `route` uses a fixed endpoint name or `unmatched`. Local access denials add a `reason` code of `untrusted_host`, `duplicate_origin`, `origin_mismatch` or `invalid_fetch_site`. An interrupted handler records `handler_aborted` with status `0` if it sent no status. The event contains request metadata only.
+
+Use the server-generated `X-Request-ID` response header to find the corresponding log entry. With Compose, view these events with `docker compose logs models-configurator`.
+
 ## Model call history
 
 Open **Model call history** from the status panel or visit http://127.0.0.1:8317/history. The table shows the start time (UTC), pinned model profile and provider, operation, result, HTTP status, duration, and reported input and output token counts. Duration starts when the adapter receives the request, after any queue wait. A dash marks an unavailable count. Scroll down or use **Load more** for earlier calls.
