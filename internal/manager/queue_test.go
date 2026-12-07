@@ -185,7 +185,8 @@ func TestInferenceHistoryRecordsActiveTimeoutAndCancellation(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				req := httptest.NewRequestWithContext(ctx, "POST", "/v1/chat/completions", nil)
-				go q.run(httptest.NewRecorder(), req, provider{}, "chat", func(ctx context.Context) (any, error) {
+				w := httptest.NewRecorder()
+				go q.run(w, req, provider{}, "chat", func(ctx context.Context) (any, error) {
 					<-ctx.Done()
 					return nil, ctx.Err()
 				})
@@ -193,6 +194,10 @@ func TestInferenceHistoryRecordsActiveTimeoutAndCancellation(t *testing.T) {
 				tc.stop(cancel)
 				if call := <-done; call.Outcome != tc.name || call.Status != http.StatusBadGateway {
 					t.Fatalf("history = %+v, want %s", call, tc.name)
+				}
+				synctest.Wait()
+				if tc.name == "timed_out" {
+					assertChatProviderFailure(t, w, "TIMEOUT")
 				}
 			})
 		})

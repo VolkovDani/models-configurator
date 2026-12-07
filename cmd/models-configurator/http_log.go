@@ -33,6 +33,9 @@ func logRequests(next http.Handler, logger *slog.Logger) http.Handler {
 			if response.reason != "" {
 				attrs = append(attrs, slog.String("reason", response.reason))
 			}
+			if response.upstreamStatus != 0 {
+				attrs = append(attrs, slog.Int("upstream_status", response.upstreamStatus))
+			}
 			logger.LogAttrs(r.Context(), slog.LevelInfo, "http_request", attrs...)
 		}()
 		next.ServeHTTP(response, r)
@@ -66,8 +69,14 @@ func requestLogRoute(path string) string {
 
 type requestLogWriter struct {
 	http.ResponseWriter
-	status int
-	reason string
+	status         int
+	reason         string
+	upstreamStatus int
+}
+
+func (w *requestLogWriter) LogChatFailure(reason string, upstreamStatus int) {
+	w.reason = reason
+	w.upstreamStatus = upstreamStatus
 }
 
 func (w *requestLogWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }

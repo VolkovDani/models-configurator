@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -103,12 +106,12 @@ func (p provider) verify(ctx context.Context) error {
 			continue
 		}
 		if tag.RemoteHost != "" || tag.RemoteModel != "" || strings.TrimPrefix(tag.Digest, "sha256:") != strings.TrimPrefix(p.model.Digest, "sha256:") {
-			return errors.New("model binding changed")
+			return chatModelUnavailable
 		}
 		matches++
 	}
 	if matches != 1 {
-		return errors.New("model binding unavailable or ambiguous")
+		return chatModelUnavailable
 	}
 	return nil
 }
@@ -126,9 +129,74 @@ type choice struct {
 	Message      message `json:"message"`
 }
 
+type chatFailure string
+
+const chatLengthBeforeAnswer chatFailure = "completion_limit_before_answer"
+
+func (failure chatFailure) Error() string { return string(failure) }
+
+type chatFailureCode string
+
+const (
+	chatModelUnavailable chatFailureCode = "MODEL_UNAVAILABLE"
+	chatInvalidOutput    chatFailureCode = "INVALID_OUTPUT"
+)
+
+func (code chatFailureCode) Error() string { return string(code) }
+
+func chatFailureDetails(err error) (chatFailureCode, string, int) {
+	var code chatFailureCode
+	if errors.As(err, &code) {
+		return code, "upstream_error", 0
+	}
+	var completion chatFailure
+	if errors.As(err, &completion) {
+		code := chatInvalidOutput
+		if completion == chatLengthBeforeAnswer {
+			code = "OUTPUT_TOKEN_LIMIT"
+		}
+		return code, string(completion), http.StatusOK
+	}
+	var status upstreamStatus
+	if errors.As(err, &status) {
+		code := chatInvalidOutput
+		if status >= 300 && status <= 599 {
+			code = chatFailureCode("PROVIDER_HTTP_" + strconv.Itoa(int(status)))
+		}
+		return code, "upstream_http_error", int(status)
+	}
+	var syntax *json.SyntaxError
+	var shape *json.UnmarshalTypeError
+	if errors.As(err, &syntax) || errors.As(err, &shape) {
+		return chatInvalidOutput, "invalid_upstream_json", http.StatusOK
+	}
+	if errors.Is(err, errInvalidBodySize) {
+		return chatInvalidOutput, "upstream_error", 0
+	}
+	providerCode := chatFailureCode("PROVIDER_UNAVAILABLE")
+	var timeout net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timeout) && timeout.Timeout()) {
+		providerCode = "TIMEOUT"
+	}
+	var transport *url.Error
+	if errors.As(err, &transport) {
+		return providerCode, "upstream_transport_error", 0
+	}
+	return providerCode, "upstream_error", 0
+}
+
 func chatResult(id, finish string, msg outputMessage, usage tokenUsage) (any, error) {
-	if (finish != "stop" && finish != "length") || msg.Role != "assistant" || msg.Content == nil || msg.Refusal != nil || len(msg.ToolCalls) != 0 || (msg.FunctionCall != nil && string(msg.FunctionCall) != "null") {
-		return nil, errors.New("unsupported model completion")
+	if finish != "stop" && finish != "length" {
+		return nil, chatFailure("unsupported_finish_reason")
+	}
+	if msg.Role != "assistant" || msg.Refusal != nil || len(msg.ToolCalls) != 0 || (msg.FunctionCall != nil && string(msg.FunctionCall) != "null") {
+		return nil, chatFailure("unsupported_chat_completion")
+	}
+	if msg.Content == nil {
+		if finish == "length" {
+			return nil, chatLengthBeforeAnswer
+		}
+		return nil, chatFailure("missing_assistant_content")
 	}
 	body := map[string]any{"object": "chat.completion", "model": id, "choices": []choice{{0, finish, message{msg.Role, *msg.Content}}}}
 	return measuredResult{body, usage}, nil
@@ -163,8 +231,11 @@ func (p provider) chat(ctx context.Context, in chatRequestBody) (any, error) {
 		if err := p.request(ctx, "POST", "/chat/completions", body, &resp); err != nil {
 			return nil, err
 		}
-		if (resp.Model != "" && resp.Model != in.Model && resp.Model != p.model.Revision) || len(resp.Choices) != 1 {
-			return nil, errors.New("unexpected chat completion")
+		if resp.Model != "" && resp.Model != in.Model && resp.Model != p.model.Revision {
+			return nil, chatFailure("unexpected_completion_model")
+		}
+		if len(resp.Choices) != 1 {
+			return nil, chatFailure("unexpected_completion_choices")
 		}
 		return chatResult(id, resp.Choices[0].FinishReason, resp.Choices[0].Message, compatibleUsage(resp.Usage, false))
 	}
@@ -196,7 +267,7 @@ func (p provider) chat(ctx context.Context, in chatRequestBody) (any, error) {
 		return nil, err
 	}
 	if !resp.Done || resp.RemoteModel != "" || resp.RemoteHost != "" || (resp.Model != "" && OllamaTag(resp.Model) != in.Model) {
-		return nil, errors.New("incomplete or unexpected Ollama completion")
+		return nil, chatInvalidOutput
 	}
 	usage := tokenUsage{input: tokenCount(resp.InputTokens), output: tokenCount(resp.OutputTokens)}
 	result, err := chatResult(id, resp.DoneReason, resp.Message, usage)

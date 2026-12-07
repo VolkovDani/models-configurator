@@ -48,10 +48,15 @@ func (m Model) ID() string {
 	return m.Provider + "." + m.Name + "." + hex.EncodeToString(digest[:])
 }
 
+var errInvalidBodySize = errors.New("invalid body size")
+
 func readBounded(r io.Reader, limit int64) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(r, limit+1))
-	if err != nil || int64(len(data)) > limit {
-		return nil, errors.New("invalid body size")
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, errInvalidBodySize
 	}
 	return data, nil
 }

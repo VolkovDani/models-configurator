@@ -256,6 +256,13 @@ func (d *dispatcher) run(w http.ResponseWriter, r *http.Request, p provider, ope
 		}
 	}
 	code, body := inferenceResponse(ctx, p, result, err)
+	if code == http.StatusBadGateway && operation == chatOperation && p.model.Provider != NPUProvider {
+		failure, reason, upstream := chatFailureDetails(err)
+		if recorder, ok := w.(interface{ LogChatFailure(string, int) }); ok {
+			recorder.LogChatFailure(reason, upstream)
+		}
+		body = codedErrorBody("model provider failed", failure)
+	}
 	if d.record != nil && operation != tokenCountOperation {
 		if err != nil {
 			usage = tokenUsage{}
