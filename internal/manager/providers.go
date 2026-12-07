@@ -141,6 +141,9 @@ func (p provider) chat(ctx context.Context, in chatRequestBody) (any, error) {
 	id := in.Model
 	in.Model = p.model.Model
 	if p.model.Provider == "openai-compatible" || p.model.Provider == VLLMProvider {
+		if limit := p.model.MaxCompletionTokens; limit != nil && (in.MaxCompletionTokens == nil || *in.MaxCompletionTokens > *limit) {
+			in.MaxCompletionTokens = limit
+		}
 		var resp struct {
 			Model   string          `json:"model"`
 			Usage   json.RawMessage `json:"usage"`

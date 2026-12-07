@@ -22,19 +22,21 @@ type Config struct {
 }
 
 type Model struct {
-	Name       string              `json:"name"`
-	Provider   string              `json:"provider"`
-	BaseURL    string              `json:"base_url"`
-	Model      string              `json:"model"`
-	Role       string              `json:"role"`
-	Digest     string              `json:"digest,omitempty"`
-	Revision   string              `json:"revision,omitempty"`
-	KeyEnv     string              `json:"key_env,omitempty"`
-	OllamaChat *OllamaChatSettings `json:"ollama_chat,omitempty"`
+	Name                string              `json:"name"`
+	Provider            string              `json:"provider"`
+	BaseURL             string              `json:"base_url"`
+	Model               string              `json:"model"`
+	Role                string              `json:"role"`
+	Digest              string              `json:"digest,omitempty"`
+	Revision            string              `json:"revision,omitempty"`
+	KeyEnv              string              `json:"key_env,omitempty"`
+	OllamaChat          *OllamaChatSettings `json:"ollama_chat,omitempty"`
+	MaxCompletionTokens *int                `json:"max_completion_tokens,omitempty"`
 }
 
 // ID includes the adapter contract version, so a semantic change to inference
-// can invalidate stored profiles even when the weights stay the same.
+// can invalidate stored profiles even when the weights stay the same. A vLLM
+// completion ceiling is a deployment limit that can change within a profile.
 func (m Model) ID() string {
 	fields := []any{"models-configurator-v1", m.Provider, strings.TrimRight(m.BaseURL, "/"), m.Model, m.Role, strings.TrimPrefix(m.Digest, "sha256:"), m.Revision}
 	if m.OllamaChat != nil {
@@ -114,6 +116,14 @@ func (m Model) validate() error {
 	}
 	if m.OllamaChat != nil && (m.Provider != "ollama" || m.Role != "chat" || !m.OllamaChat.valid()) {
 		return errors.New("invalid Ollama chat settings")
+	}
+	if limit := m.MaxCompletionTokens; limit != nil {
+		if m.Provider != VLLMProvider || m.Role != "chat" {
+			return errors.New("max_completion_tokens requires a vLLM chat profile")
+		}
+		if *limit < 1 {
+			return errors.New("max_completion_tokens must be positive")
+		}
 	}
 	if m.Role == "decision" && m.Provider != "ollama" && m.Provider != VLLMProvider {
 		return errors.New("decision profiles require Ollama or vLLM")
