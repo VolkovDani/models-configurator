@@ -17,7 +17,7 @@
         "tags": ["Models"],
         "operationId": "listModels",
         "summary": "List configured profiles",
-        "description": "Reads the configured inventory without contacting providers. An empty configuration returns an empty data array.",
+        "description": "Reads the configured inventory without contacting providers. vLLM chat profiles include max_completion_tokens when a ceiling is configured. An empty configuration returns an empty data array.",
         "responses": {
           "200": {
             "description": "Configured model profiles.",
@@ -33,6 +33,14 @@
                       "provider": "ollama",
                       "model": "qwen2.5:7b",
                       "role": "chat"
+                    },
+                    {
+                      "id": "vllm.local-vllm.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                      "object": "model",
+                      "provider": "vllm",
+                      "model": "local-snapshot",
+                      "role": "chat",
+                      "max_completion_tokens": 2048
                     }
                   ]
                 }
@@ -48,7 +56,7 @@
         "tags": ["Inference"],
         "operationId": "createChatCompletion",
         "summary": "Generate a chat completion",
-        "description": "Uses a chat profile and returns one non-streaming completion. For structured output the JSON is encoded in the message content string. OpenVINO NPU requires a strict JSON Schema and uses fixed sampling. Omit temperature and top_p for NPU. NPU responses after profile lookup include X-NPU-Call-ID for diagnostics.",
+        "description": "Uses a chat profile and returns one non-streaming completion. For a vLLM chat profile with a configured ceiling, the manager forwards that ceiling when the client omits max_completion_tokens or requests a higher value. For structured output the JSON is encoded in the message content string. OpenVINO NPU requires a strict JSON Schema and uses fixed sampling. Omit temperature and top_p for NPU. NPU responses after profile lookup include X-NPU-Call-ID for diagnostics.",
         "requestBody": {
           "required": true,
           "content": {
@@ -406,7 +414,20 @@
                 "object": { "type": "string", "const": "model" },
                 "provider": { "$ref": "#/components/schemas/Provider" },
                 "model": { "type": "string", "description": "Model name at the provider." },
-                "role": { "$ref": "#/components/schemas/ProfileRole" }
+                "role": { "$ref": "#/components/schemas/ProfileRole" },
+                "max_completion_tokens": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Configured output-token ceiling for a vLLM chat profile. The server applies its model's runtime limits. Changing the ceiling preserves the profile ID."
+                }
+              },
+              "dependentSchemas": {
+                "max_completion_tokens": {
+                  "properties": {
+                    "provider": { "const": "vllm" },
+                    "role": { "const": "chat" }
+                  }
+                }
               }
             }
           }
@@ -456,7 +477,11 @@
             "items": { "$ref": "#/components/schemas/Message" }
           },
           "stream": { "type": "boolean", "const": false, "default": false },
-          "max_completion_tokens": { "type": "integer", "minimum": 1, "maximum": 16384 },
+          "max_completion_tokens": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The manager accepts up to 16384 for profiles without a configured ceiling. For vLLM chat, the manager applies any configured profile ceiling and vLLM enforces the remaining context and generation limits."
+          },
           "temperature": { "type": "number", "minimum": 0, "maximum": 2 },
           "top_p": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
           "response_format": { "$ref": "#/components/schemas/ResponseFormat" }

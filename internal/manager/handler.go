@@ -21,6 +21,8 @@ const (
 	bgeOperation        = "bge_encode"
 )
 
+const maxDefaultChatCompletionTokens = 16384
+
 // InferenceEndpoint reports the HTTP method and path for a recorded operation.
 func InferenceEndpoint(operation string) string {
 	switch operation {
@@ -38,11 +40,12 @@ func InferenceEndpoint(operation string) string {
 }
 
 type inventoryItem struct {
-	ID       string `json:"id"`
-	Object   string `json:"object"`
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Role     string `json:"role"`
+	ID                  string `json:"id"`
+	Object              string `json:"object"`
+	Provider            string `json:"provider"`
+	Model               string `json:"model"`
+	Role                string `json:"role"`
+	MaxCompletionTokens *int   `json:"max_completion_tokens,omitempty"`
 }
 
 func New(cfg Config) (http.Handler, error) {
@@ -74,7 +77,14 @@ func NewWithHistory(cfg Config, maxParallel int, record func(history.Call)) (htt
 			}
 		}
 		id := m.ID()
-		entries = append(entries, inventoryItem{id, "model", m.Provider, m.Model, m.Role})
+		entries = append(entries, inventoryItem{
+			ID:                  id,
+			Object:              "model",
+			Provider:            m.Provider,
+			Model:               m.Model,
+			Role:                m.Role,
+			MaxCompletionTokens: m.MaxCompletionTokens,
+		})
 		target := upstream{base: strings.TrimRight(m.BaseURL, "/"), key: key, client: client}
 		if m.Provider == NPUProvider || m.Provider == BGEProvider {
 			var err error
@@ -103,6 +113,10 @@ func NewWithHistory(cfg Config, maxParallel int, record func(history.Call)) (htt
 			}
 			p, ok := lookupProvider(w, models, in.Model, "chat")
 			if !ok {
+				return
+			}
+			if limit := in.MaxCompletionTokens; limit != nil && *limit > maxDefaultChatCompletionTokens && p.model.MaxCompletionTokens == nil {
+				fail(w, http.StatusBadRequest, "invalid chat request")
 				return
 			}
 			if p.model.Provider == NPUProvider && (in.ResponseFormat == nil || in.TopP != nil || in.Temperature != nil) {
@@ -349,7 +363,7 @@ func (in chatRequestBody) valid() bool {
 	if in.Stream || len(in.Messages) == 0 || len(in.Messages) > 128 {
 		return false
 	}
-	if in.MaxCompletionTokens != nil && (*in.MaxCompletionTokens < 1 || *in.MaxCompletionTokens > 16384) {
+	if in.MaxCompletionTokens != nil && *in.MaxCompletionTokens < 1 {
 		return false
 	}
 	if in.Temperature != nil && (*in.Temperature < 0 || *in.Temperature > 2) {

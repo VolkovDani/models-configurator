@@ -77,6 +77,8 @@ curl -sS http://127.0.0.1:8317/v1/embeddings -H 'Content-Type: application/json'
 
 For an offline vLLM server, set `provider: "vllm"` and use a base URL ending in `/v1`. For D3 decisions, pin the full Hugging Face commit SHA in `revision` or the SHA-256 of your reviewed artifacts in `digest`. For chat or embeddings, supply the deployment revision. [Local decision model setup and smoke test](docs/decision-models.md)
 
+For a vLLM chat profile, set `max_completion_tokens` to a positive integer directly in its `models.json` entry, for example `"max_completion_tokens": 2048`. `GET /v1/models` publishes the configured ceiling. Clients can request a smaller limit. If a chat request omits the limit or exceeds the ceiling, the manager forwards the ceiling to vLLM. Profiles without a configured ceiling continue to accept request limits up to 16384 and preserve omission when the client supplies no limit. Changing the ceiling preserves the profile ID. vLLM applies its own limits based on the remaining context and the model’s generation settings.
+
 ### Check the chat token budget
 
 Send the intended completion body to `POST /v1/chat/token-count`, including the full profile ID, messages and any output schema or completion cap. The response contains `model`, `input_tokens`, `max_input_tokens`, `max_completion_tokens` and `exact`. A successful response can report input above the budget. Clients can reduce the context and count again before generating.
