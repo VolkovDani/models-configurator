@@ -43,7 +43,9 @@ class ServerTest(unittest.TestCase):
             conn.sock = socket.socket(socket.AF_UNIX)
             conn.sock.settimeout(3)
             conn.sock.connect(str(self.path))
-            conn.request(method, path, body=body if isinstance(body, bytes) else json.dumps(body), headers=headers or {})
+            if body is not None and not isinstance(body, bytes):
+                body = json.dumps(body)
+            conn.request(method, path, body=body, headers=headers or {})
             response = conn.getresponse()
             return response.status, json.loads(response.read())
         finally:
