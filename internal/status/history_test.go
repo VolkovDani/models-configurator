@@ -98,7 +98,7 @@ func TestHistoryChartMarkup(t *testing.T) {
 		`data-endpoint="POST /v1/embeddings"`,
 		`data-endpoint="POST /v1/decisions"`,
 		`data-endpoint="POST /v1/bge-m3/encode"`,
-		`src="./history-chart.js"`,
+		`<script src="./history-chart.js" defer></script>`,
 		"Длительность и токены",
 	} {
 		if !strings.Contains(html, fragment) {
