@@ -662,7 +662,7 @@ class HTTPTests(unittest.TestCase):
             (json.dumps(dict(request(), profile='b'*64)), {}, 409),
             (json.dumps(dict(request(), max_completion_tokens=True)), {}, 422),
             (json.dumps(request())[:-1]+',"schema":{}}', {}, 422),
-            ('{}', {'Content-Length': str(npu.MAX_BODY+1)}, 422),
+            (None, {'Content-Length': str(npu.MAX_BODY+1)}, 422),
         ):
             with self.subTest(status=status):
                 connection.request('POST', '/v1/count-tokens', body=body, headers=headers)
@@ -748,7 +748,7 @@ class HTTPTests(unittest.TestCase):
             response = connection.getresponse()
             self.assertEqual(response.status, 409 if body == cases[0] else 422)
             self.assertIn('error', json.loads(response.read()))
-        connection.request('POST', '/v1/generate', body='{}', headers={'Content-Length': str(npu.MAX_BODY+1)})
+        connection.request('POST', '/v1/generate', headers={'Content-Length': str(npu.MAX_BODY+1)})
         response = connection.getresponse()
         self.assertEqual(response.status, 422)
         response.read()
