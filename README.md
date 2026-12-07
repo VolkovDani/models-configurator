@@ -145,6 +145,21 @@ To check a Nemotron 3.5 Lightning deployment explicitly, set `PROFILE_ID` to its
 
 At the provider, verify that the two requests received `enable_thinking=false` and `enable_thinking=true` respectively, and that only the second received the top-level budget of 128. Record the reported prompt, completion and reasoning token counts when available. The normalized manager reply exposes the visible answer. Missing reasoning usage is unknown.
 
+### Diagnose chat provider failures
+
+For Ollama, vLLM and OpenAI-compatible profiles, a provider failure during `POST /v1/chat/completions` returns HTTP 502 with a generic message and a machine-readable `error.code`.
+
+| Code | Meaning |
+| --- | --- |
+| `PROVIDER_UNAVAILABLE` | The manager could not connect to the provider or the response transfer failed. |
+| `MODEL_UNAVAILABLE` | The pinned Ollama binding was missing, ambiguous, or changed. |
+| `INVALID_OUTPUT` | The provider response was invalid or the manager rejected the completion. |
+| `OUTPUT_TOKEN_LIMIT` | The provider reached the completion token limit before returning assistant content. |
+| `TIMEOUT` | The active call exceeded its deadline or the transport timed out. |
+| `PROVIDER_HTTP_###` | The provider returned the indicated HTTP status from 300 through 599. For example, `PROVIDER_HTTP_429` reports an upstream rate limit. |
+
+An inference deadline reached while waiting in the queue returns HTTP 504. [OpenVINO NPU limits and diagnostics](docs/npu.md#api-and-diagnostics).
+
 ### Check the chat token budget
 
 Send the intended completion body to `POST /v1/chat/token-count`, including the full profile ID, messages and any output schema or completion cap. The response contains `model`, `input_tokens`, `max_input_tokens`, `max_completion_tokens` and `exact`. A successful response can report input above the budget. Clients can reduce the context and count again before generating.
@@ -156,6 +171,8 @@ Send the intended completion body to `POST /v1/chat/token-count`, including the 
 ## HTTP request logs
 
 The server writes one JSON `http_request` event to standard error for each HTTP request that reaches the handler. Each event includes `service`, `method`, `route`, `status`, `duration_ms` and `request_id`. `route` uses a fixed endpoint name or `unmatched`. Local access denials add a `reason` code of `untrusted_host`, `duplicate_origin`, `origin_mismatch` or `invalid_fetch_site`. An interrupted handler records `handler_aborted` with status `0` if it sent no status. The event contains request metadata only.
+
+For an HTTP 502 on a non-NPU chat profile, the request log includes a diagnostic `reason` and the numeric `upstream_status` when available. For example, the response code `OUTPUT_TOKEN_LIMIT` has the log reason `completion_limit_before_answer` when the provider reached its length limit before returning assistant content. Provider responses are omitted from the log.
 
 Use the server-generated `X-Request-ID` response header to find the corresponding log entry. With Compose, view these events with `docker compose logs models-configurator`.
 

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -135,5 +136,50 @@ func TestRequestLoggingAbortedHandler(t *testing.T) {
 	}
 	if event.Status != 0 || event.Reason != "handler_aborted" {
 		t.Errorf("aborted handler log = %+v, want status 0 and reason handler_aborted", event)
+	}
+}
+
+func TestChatFailureLogsSafeProviderDiagnostics(t *testing.T) {
+	cases := []struct {
+		name, payload, code, reason string
+		status, upstream            int
+	}{
+		{"length without answer", `{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":null,"reasoning":"private-canary"}}]}`,
+			"OUTPUT_TOKEN_LIMIT", "completion_limit_before_answer", http.StatusOK, http.StatusOK},
+		{"provider refusal", `{"error":{"message":"private-canary"}}`, "PROVIDER_HTTP_400", "upstream_http_error", http.StatusBadRequest, http.StatusBadRequest},
+		{"malformed JSON", `{"private-canary"`, "INVALID_OUTPUT", "invalid_upstream_json", http.StatusOK, http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.payload)
+			}))
+			defer upstream.Close()
+			model := manager.Model{Name: "test", Provider: "vllm", Role: "chat", Model: "fixture-chat", Revision: "r1", BaseURL: upstream.URL + "/v1"}
+			handler, err := manager.New(manager.Config{Models: []manager.Model{model}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var logs strings.Builder
+			handler = logRequests(handler, slog.New(slog.NewJSONHandler(&logs, nil)))
+			input := `{"model":` + strconv.Quote(model.ID()) + `,"messages":[{"role":"user","content":"test"}]}`
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(input)))
+			wantBody := `{"error":{"code":"` + tc.code + `","message":"model provider failed"}}`
+			if w.Code != http.StatusBadGateway || strings.TrimSpace(w.Body.String()) != wantBody {
+				t.Errorf("response = %d %s, want 502 with body %s", w.Code, w.Body, wantBody)
+			}
+			if strings.Contains(logs.String()+w.Body.String(), "private-canary") {
+				t.Fatal("provider data leaked into diagnostics")
+			}
+			var event struct {
+				Reason         string `json:"reason"`
+				UpstreamStatus int    `json:"upstream_status"`
+			}
+			if err := json.Unmarshal([]byte(logs.String()), &event); err != nil || event.Reason != tc.reason || event.UpstreamStatus != tc.upstream {
+				t.Errorf("log = %+v (%v), want reason %s and upstream status %d", event, err, tc.reason, tc.upstream)
+			}
+		})
 	}
 }

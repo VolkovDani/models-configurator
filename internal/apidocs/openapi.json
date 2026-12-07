@@ -119,7 +119,7 @@
           },
           "413": { "$ref": "#/components/responses/BodyTooLarge" },
           "429": { "$ref": "#/components/responses/QueueFull" },
-          "502": { "$ref": "#/components/responses/ProviderFailure" },
+          "502": { "$ref": "#/components/responses/ChatProviderFailure" },
           "503": {
             "description": "OpenVINO NPU unavailable. Possible error codes are NPU_UNAVAILABLE, NPU_WORKER_EXIT, and NPU_RECOVERY_FAILED.",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
@@ -780,8 +780,11 @@
               "message": { "type": "string" },
               "code": {
                 "type": "string",
-                "description": "Machine-readable code for OpenVINO NPU failures.",
-                "enum": ["PROFILE_CHANGED", "NPU_UNAVAILABLE", "NPU_WORKER_EXIT", "NPU_RECOVERY_FAILED", "TIMEOUT", "INVALID_OUTPUT", "OUTPUT_TOKEN_LIMIT"]
+                "description": "Machine-readable code for OpenVINO NPU and chat provider failures.",
+                "anyOf": [
+                  { "enum": ["PROFILE_CHANGED", "NPU_UNAVAILABLE", "NPU_WORKER_EXIT", "NPU_RECOVERY_FAILED", "TIMEOUT", "INVALID_OUTPUT", "OUTPUT_TOKEN_LIMIT", "PROVIDER_UNAVAILABLE", "MODEL_UNAVAILABLE"] },
+                  { "pattern": "^PROVIDER_HTTP_[345][0-9]{2}$" }
+                ]
               }
             }
           }
@@ -822,6 +825,15 @@
       "QueueFull": {
         "description": "The inference queue already contains 128 waiting requests.",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "ChatProviderFailure": {
+        "description": "An active chat provider call failed. For Ollama, vLLM, and OpenAI-compatible profiles, error.code is PROVIDER_UNAVAILABLE for a transport failure, MODEL_UNAVAILABLE for a missing, ambiguous, or changed Ollama binding, INVALID_OUTPUT for invalid or rejected output, OUTPUT_TOKEN_LIMIT when the completion limit is reached before assistant content, TIMEOUT for an active call deadline or transport timeout, or PROVIDER_HTTP_### for an upstream HTTP status from 300 through 599. The message is generic. OpenVINO NPU returns OUTPUT_TOKEN_LIMIT when generation reaches the effective completion token cap, or INVALID_OUTPUT for other rejected output.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "example": { "error": { "message": "model provider failed", "code": "PROVIDER_HTTP_429" } }
+          }
+        }
       },
       "ProviderFailure": {
         "description": "The provider call failed or returned invalid output. OpenVINO NPU returns OUTPUT_TOKEN_LIMIT when generation reaches the effective completion token cap, or INVALID_OUTPUT for other rejected output.",

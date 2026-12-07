@@ -98,7 +98,21 @@ func chatRequest(id string) string {
 }
 
 func TestLocalChatBinding(t *testing.T) {
-	for _, scenario := range []string{"ok", "cloud", "changed", "incomplete", "length", "tool", "remote-response"} {
+	for _, tc := range []struct {
+		scenario, code string
+	}{
+		{"ok", ""},
+		{"length", ""},
+		{"cloud", "MODEL_UNAVAILABLE"},
+		{"changed", "MODEL_UNAVAILABLE"},
+		{"missing", "MODEL_UNAVAILABLE"},
+		{"ambiguous", "MODEL_UNAVAILABLE"},
+		{"inventory failure", "PROVIDER_HTTP_503"},
+		{"incomplete", "INVALID_OUTPUT"},
+		{"tool", "INVALID_OUTPUT"},
+		{"remote-response", "INVALID_OUTPUT"},
+	} {
+		scenario := tc.scenario
 		t.Run(scenario, func(t *testing.T) {
 			var paths []string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +130,18 @@ func TestLocalChatBinding(t *testing.T) {
 					if scenario == "cloud" {
 						remote = "hosted-model"
 					}
-					fmt.Fprintf(w, `{"models":[{"name":"small:v1","digest":%q,"remote_model":%q}]}`, digest, remote)
+					tag := fmt.Sprintf(`{"name":"small:v1","digest":%q,"remote_model":%q}`, digest, remote)
+					switch scenario {
+					case "missing":
+						tag = ""
+					case "ambiguous":
+						tag += "," + tag
+					case "inventory failure":
+						w.WriteHeader(http.StatusServiceUnavailable)
+						fmt.Fprint(w, "private provider failure")
+						return
+					}
+					fmt.Fprintf(w, `{"models":[%s]}`, tag)
 				case "/api/chat":
 					var req struct {
 						Model    string
@@ -164,11 +189,14 @@ func TestLocalChatBinding(t *testing.T) {
 				if scenario == "length" && !strings.Contains(w.Body.String(), `"finish_reason":"length"`) {
 					t.Fatal("lost length finish reason")
 				}
-			} else if w.Code != 502 || strings.Contains(w.Body.String(), "answer") {
-				t.Fatal(w.Code, w.Body)
+			} else {
+				assertChatProviderFailure(t, w, tc.code)
 			}
-			if scenario == "cloud" && len(paths) != 1 {
-				t.Fatal("cloud model called", paths)
+			switch scenario {
+			case "cloud", "missing", "ambiguous", "inventory failure":
+				if len(paths) != 1 {
+					t.Fatal("generation called without a verified binding", paths)
+				}
 			}
 		})
 	}
@@ -231,8 +259,61 @@ func TestCompatibleRoutingAndRedirect(t *testing.T) {
 	if w := perform(h, "POST", "/v1/chat/completions", chatRequest(m.ID())); w.Code != 200 || !strings.Contains(w.Body.String(), `"finish_reason":"length"`) || !strings.Contains(w.Body.String(), m.ID()) {
 		t.Fatal(w.Code, w.Body)
 	}
-	if w := perform(h, "POST", "/v1/chat/completions", chatRequest(m.ID())); w.Code != 502 || strings.Contains(w.Body.String(), "upstream-secret") {
-		t.Fatal(w.Code, w.Body)
+	assertChatProviderFailure(t, perform(h, "POST", "/v1/chat/completions", chatRequest(m.ID())), "PROVIDER_HTTP_307")
+}
+
+func assertChatProviderFailure(t *testing.T, w *httptest.ResponseRecorder, code string) {
+	t.Helper()
+	var response struct {
+		Error struct {
+			Message string `json:"message"`
+			Code    string `json:"code"`
+		} `json:"error"`
+	}
+	if err := decodeStrict(w.Body.Bytes(), &response); err != nil || w.Code != http.StatusBadGateway ||
+		response.Error.Message != "model provider failed" || response.Error.Code != code {
+		t.Fatalf("got HTTP %d %s, want HTTP 502 with error code %q", w.Code, w.Body, code)
+	}
+}
+
+func TestCompatibleChatFailureDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, code string
+		status           int
+		closed           bool
+	}{
+		{"unavailable transport", "", "PROVIDER_UNAVAILABLE", 0, true},
+		{"unauthorized", "upstream-secret", "PROVIDER_HTTP_401", 401, false},
+		{"rate limit", "user message", "PROVIDER_HTTP_429", 429, false},
+		{"upstream timeout status", "private URL", "PROVIDER_HTTP_504", 504, false},
+		{"upper status bound", "upstream-secret", "PROVIDER_HTTP_599", 599, false},
+		{"status out of range", "upstream-secret", "INVALID_OUTPUT", 600, false},
+		{"unexpected success status", "", "INVALID_OUTPUT", 204, false},
+		{"malformed JSON", `{"private model text`, "INVALID_OUTPUT", 200, false},
+		{"no completion", `{"choices":[]}`, "INVALID_OUTPUT", 200, false},
+		{"oversized output", "", "INVALID_OUTPUT", 200, false},
+		{"interrupted response", "short", "PROVIDER_UNAVAILABLE", 200, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.name == "interrupted response" {
+					w.Header().Set("Content-Length", "100")
+				}
+				w.WriteHeader(tc.status)
+				if tc.name == "oversized output" {
+					fmt.Fprint(w, strings.Repeat("x", (8<<20)+1))
+					return
+				}
+				fmt.Fprint(w, tc.body)
+			}))
+			if tc.closed {
+				server.Close()
+			} else {
+				defer server.Close()
+			}
+			m := Model{Name: "remote", Provider: "openai-compatible", Role: "chat", Model: "snapshot", Revision: "1", BaseURL: server.URL + "/v1"}
+			assertChatProviderFailure(t, perform(mustNew(t, m), "POST", "/v1/chat/completions", chatRequest(m.ID())), tc.code)
+		})
 	}
 }
 
