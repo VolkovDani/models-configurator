@@ -181,7 +181,7 @@ func TestDecisionStatusUsesOllamaMetadata(t *testing.T) {
 		fmt.Fprintf(w, `{"models":[{"name":"decision:v1","digest":%q}]}`, pin)
 	}))
 	defer up.Close()
-	h := New(manager.Config{Models: []manager.Model{{Name: "local", Model: "decision:v1", Role: "decision", Provider: "ollama", BaseURL: up.URL, Digest: pin}}})
+	h := New(manager.Config{Models: []manager.Model{{Name: "local", Model: "decision:v1", Role: "decision", Provider: "ollama", BaseURL: up.URL, Digest: pin}}}, "")
 	for lang, words := range translations {
 		if words["decision"] == "" {
 			t.Errorf("missing role label for %s", lang)
@@ -212,7 +212,7 @@ func TestVLLMInventoryListsServedNameOnly(t *testing.T) {
 			t.Errorf("%s: %+v", name, s)
 		}
 	}
-	h := New(manager.Config{Models: []manager.Model{{Name: "decision", Provider: "vllm", Role: "decision", Model: "local-d3", BaseURL: up.URL + "/v1", KeyEnv: "VLLM_STATUS_KEY", Digest: strings.Repeat("a", 64)}}})
+	h := New(manager.Config{Models: []manager.Model{{Name: "decision", Provider: "vllm", Role: "decision", Model: "local-d3", BaseURL: up.URL + "/v1", KeyEnv: "VLLM_STATUS_KEY", Digest: strings.Repeat("a", 64)}}}, "")
 	for lang, words := range translations {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/?lang="+lang, nil))

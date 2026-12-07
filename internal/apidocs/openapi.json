@@ -5,7 +5,7 @@
     "version": "v1",
     "description": "HTTP API for trusted applications on the same host or attached to the `models-configurator-clients` Docker network. Start with GET /v1/models and use its full profile ID as `model` in inference requests. Inference and chat token counting share a queue. The two-minute request deadline includes time spent waiting in the queue."
   },
-  "servers": [{ "url": "/" }],
+  "servers": [{ "url": "./" }],
   "tags": [
     { "name": "Models" },
     { "name": "Inference" },

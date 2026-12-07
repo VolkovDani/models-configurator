@@ -7,7 +7,10 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/VolkovDani/models-configurator/internal/apidocs"
@@ -110,7 +113,24 @@ func parallelRequestLimit() (int, error) {
 	return limit, nil
 }
 
+var uiBasePathPattern = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)+$`)
+
+func uiRoot() (string, error) {
+	base := strings.TrimSuffix(os.Getenv("MODELS_UI_BASE_PATH"), "/")
+	if base == "" {
+		return "", nil
+	}
+	if !uiBasePathPattern.MatchString(base) || path.Clean(base) != base {
+		return "", errors.New("MODELS_UI_BASE_PATH must be an absolute URL path without a host, dot segments, or a query")
+	}
+	return base + "/", nil
+}
+
 func service(cfg manager.Config) (http.Handler, error) {
+	panelRoot, err := uiRoot()
+	if err != nil {
+		return nil, err
+	}
 	limit, err := parallelRequestLimit()
 	if err != nil {
 		return nil, err
@@ -141,10 +161,10 @@ func service(cfg manager.Config) (http.Handler, error) {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/v1/", api)
-	apidocs.Register(mux)
+	apidocs.Register(mux, panelRoot)
 	status.RegisterTheme(mux)
-	status.RegisterHistory(mux, calls)
-	status.RegisterSettings(mux, cfg, settings)
-	mux.Handle("/", status.New(active))
+	status.RegisterHistory(mux, calls, panelRoot)
+	status.RegisterSettings(mux, cfg, settings, panelRoot)
+	mux.Handle("/", status.New(active, panelRoot))
 	return localAccess(mux), nil
 }

@@ -111,7 +111,7 @@ func TestModelCallHistory(t *testing.T) {
 		}
 	}
 
-	for _, fragment := range []string{`href="/history?lang=ru"`, "История вызовов"} {
+	for _, fragment := range []string{`href="./history?lang=ru"`, "История вызовов"} {
 		if body := do("GET", base+"/?lang=ru", "", 200).Body.String(); !strings.Contains(body, fragment) {
 			t.Errorf("status page lacks %q", fragment)
 		}
