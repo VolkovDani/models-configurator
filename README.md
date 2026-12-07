@@ -184,6 +184,8 @@ Open **Model call history** from the status panel or visit http://127.0.0.1:8317
 
 The **Duration and tokens** chart plots token count on the horizontal axis and call duration in milliseconds on the vertical axis. Select an operation and an available count (input, output, or total) to compare profiles. The total requires both counts. Each point represents one call with the selected count. The chart updates as earlier calls load and runs locally from an embedded Recharts bundle served under the panel URL, including behind an HTTPS reverse proxy.
 
+Changing **Usage type** filters the table to calls of that operation, including earlier calls as they load. Use **Filter table by usage type** to apply the current selection or show all calls again. Calls without token counts still appear in the table when their operation matches.
+
 The manager records chat, embedding, decision, and BGE-M3 calls after they reach the adapter. Refusals and failures appear in the table. Token budget checks, provider probes, invalid requests, and requests rejected or canceled while waiting are excluded. When available, the manager records counts reported by Ollama, the compatible provider, or the local runtime. Embedding and BGE-M3 calls have an input count when available. Older records and workers without counts show a dash. History stores only operational metadata and token counts. Trusted clients with network access can read it.
 
 For programmatic access, use `GET /history.json`. Each record may include `input_tokens` and `output_tokens`. The response returns up to 50 calls in descending record order in `calls`. If it contains `next_before`, pass it as `?before=<next_before>` to get older calls.

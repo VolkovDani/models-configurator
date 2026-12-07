@@ -10,6 +10,7 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  filterCallRows,
   groupCalls,
   type Point,
   readCalls,
@@ -28,6 +29,7 @@ function seriesColor(index: number) {
 type Labels = {
   title: string;
   usage: string;
+  filterTable: string;
   duration: string;
   unit: string;
   tokenMetric: string;
@@ -46,17 +48,22 @@ function HistoryChart({
   const [operations, setOperations] = useState(() => groupCalls(readCalls(table)));
   const [selectedOperation, selectOperation] = useState('');
   const [selectedMetric, selectMetric] = useState<TokenMetric>('inputTokens');
+  const [tableFilterEnabled, setTableFilterEnabled] = useState(false);
+  const operation =
+    operations.find((item) => item.operation === selectedOperation) ?? operations[0];
+  const tableOperation = tableFilterEnabled ? operation?.operation : undefined;
 
   useEffect(() => {
-    const update = () => setOperations(groupCalls(readCalls(table)));
+    const update = () => {
+      filterCallRows(table, tableOperation);
+      setOperations(groupCalls(readCalls(table)));
+    };
     const observer = new MutationObserver(update);
     observer.observe(table, { childList: true });
     update();
     return () => observer.disconnect();
-  }, [table]);
+  }, [table, tableOperation]);
 
-  const operation =
-    operations.find((item) => item.operation === selectedOperation) ?? operations[0];
   if (!operation) return null;
 
   const available = tokenMetrics
@@ -87,7 +94,10 @@ function HistoryChart({
             {labels.usage}
             <select
               value={operation.operation}
-              onChange={(event) => selectOperation(event.target.value)}
+              onChange={(event) => {
+                selectOperation(event.target.value);
+                setTableFilterEnabled(true);
+              }}
             >
               {operations.map((item) => (
                 <option key={item.operation} value={item.operation}>
@@ -114,6 +124,15 @@ function HistoryChart({
               </select>
             </label>
           )}
+          <label>
+            <input
+              type="checkbox"
+              aria-controls={table.id}
+              checked={tableFilterEnabled}
+              onChange={(event) => setTableFilterEnabled(event.target.checked)}
+            />
+            {labels.filterTable}
+          </label>
         </div>
       </div>
       {selected ? (
@@ -227,6 +246,7 @@ if (mount && table instanceof HTMLTableSectionElement) {
   const {
     title,
     chartUsage: usage,
+    filterTable,
     duration,
     unit,
     tokenMetric,
@@ -238,6 +258,7 @@ if (mount && table instanceof HTMLTableSectionElement) {
   if (
     title &&
     usage &&
+    filterTable &&
     duration &&
     unit &&
     tokenMetric &&
@@ -253,6 +274,7 @@ if (mount && table instanceof HTMLTableSectionElement) {
         labels={{
           title,
           usage,
+          filterTable,
           duration,
           unit,
           tokenMetric,

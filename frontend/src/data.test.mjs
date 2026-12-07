@@ -1,6 +1,6 @@
 import { deepStrictEqual } from 'node:assert';
 import { test } from 'node:test';
-import { groupCalls, readCalls, seriesForMetric } from './data.ts';
+import { filterCallRows, groupCalls, readCalls, seriesForMetric } from './data.ts';
 
 const call = (modelId, profile, operation, duration, inputTokens, outputTokens) => ({
   modelId,
@@ -85,6 +85,37 @@ test('appending older rows adds points without reordering operations or profiles
     updated[0].series[1].points.map(({ inputTokens }) => inputTokens),
     [4, 1],
   );
+});
+
+test('filters calls by operation across appended rows and restores them on reset', () => {
+  const row = (modelId, operation) => ({
+    dataset: { modelId, modelName: modelId, operation, durationMs: '1' },
+    hidden: false,
+    querySelector: () => null,
+  });
+  const chat = row('shared.rev', 'chat');
+  const embedding = row('shared.rev', 'embeddings');
+  const table = { rows: [chat, embedding] };
+  const visible = () => table.rows.filter(({ hidden }) => !hidden);
+
+  filterCallRows(table, 'chat');
+  deepStrictEqual(visible(), [chat]);
+  deepStrictEqual(
+    groupCalls(readCalls(table)).map(({ operation }) => operation),
+    ['chat', 'embeddings'],
+  );
+
+  const olderChat = row('older.rev', 'chat');
+  const olderDecision = row('older.rev', 'decision');
+  table.rows.push(olderChat, olderDecision);
+  filterCallRows(table, 'chat');
+  deepStrictEqual(visible(), [chat, olderChat]);
+
+  filterCallRows(table, undefined);
+  deepStrictEqual(visible(), [chat, embedding, olderChat, olderDecision]);
+
+  filterCallRows(table, 'embeddings');
+  deepStrictEqual(visible(), [embedding]);
 });
 
 test('reads counts from history rows without reading timestamps', () => {
