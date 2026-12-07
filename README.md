@@ -79,6 +79,55 @@ For an offline vLLM server, set `provider: "vllm"` and use a base URL ending in 
 
 For a vLLM chat profile, set `max_completion_tokens` to a positive integer directly in its `models.json` entry, for example `"max_completion_tokens": 2048`. `GET /v1/models` publishes the configured ceiling. Clients can request a smaller limit. If a chat request omits the limit or exceeds the ceiling, the manager forwards the ceiling to vLLM. Profiles without a configured ceiling continue to accept request limits up to 16384 and preserve omission when the client supplies no limit. Changing the ceiling preserves the profile ID. vLLM applies its own limits based on the remaining context and the model’s generation settings.
 
+### Set a vLLM reasoning budget
+
+Declare the controls supported by the deployed model, template and vLLM version in the chat profile in `models.json`. For example, the following profile allows up to 128 thinking tokens within a total completion of 1024 tokens and turns thinking off by default. Replace the serving name and revision with those of the deployment. Enable numeric budgets only after verifying that the runtime recognizes the reasoning boundaries for the selected parser. [vLLM 0.28.0 thinking budget control](https://docs.vllm.ai/en/v0.28.0/features/reasoning_outputs/#thinking-budget-control)
+
+```json
+{
+  "name": "nemotron-chat",
+  "provider": "vllm",
+  "base_url": "http://localhost:8000/v1",
+  "model": "nemotron-serving-name",
+  "revision": "deployment-1",
+  "role": "chat",
+  "max_completion_tokens": 1024,
+  "reasoning": { "max_thinking_token_budget": 128, "default_thinking_token_budget": 0 }
+}
+```
+
+`GET /v1/models` publishes the same `reasoning` object. An absent object means clients must omit `thinking_token_budget`. An empty object supports disabling reasoning. A positive `max_thinking_token_budget` also enables numeric overrides. Operators may set the default to zero or to a positive integer within that maximum. Changing this policy preserves the profile ID.
+
+| Client's `thinking_token_budget` | Manager behavior |
+| --- | --- |
+| Omitted | Use the configured default, then the ceiling, then the model's own behavior. Reduce an inherited numeric budget to at most the effective completion limit minus one when that limit is known. |
+| `0` | Set `chat_template_kwargs.enable_thinking` to `false` and omit the upstream numeric budget. |
+| Positive integer | Set `chat_template_kwargs.enable_thinking` to `true` and forward `thinking_token_budget` at the top level. The value must fit the reasoning ceiling and leave at least one token within the known total limit for the answer. |
+
+The manager returns HTTP 400 before inference for an unsupported or out-of-range override. On a profile without a reasoning policy, omitted requests keep their existing upstream payload.
+
+To check a Nemotron 3.5 Lightning deployment explicitly, set `PROFILE_ID` to its full inventory ID and run this Bash example with `jq`. Both requests use the same synthetic requirement and strict summary schema.
+
+```bash
+(
+  set -e -o pipefail
+  for budget in 0 128; do
+    jq -nc --arg model "${PROFILE_ID:?Set PROFILE_ID}" --argjson budget "$budget" '{
+      model: $model, max_completion_tokens: 1024, thinking_token_budget: $budget,
+      messages: [{role:"user", content:"Summarize in one sentence: A project owner can export approved requirements as CSV."}],
+      response_format: {type:"json_schema", json_schema:{name:"summary", strict:true,
+        schema:{type:"object", properties:{summary:{type:"string"}}, required:["summary"], additionalProperties:false}}}
+    }' | curl -fsS "${MANAGER_URL:-http://127.0.0.1:8317}/v1/chat/completions" \
+      -H 'Content-Type: application/json' --data-binary @- |
+      jq -e --argjson budget "$budget" '.choices[0] | select(.finish_reason == "stop") |
+        .message.content | fromjson | select(keys == ["summary"] and (.summary | type == "string" and test("\\S"))) |
+        {requested_thinking_tokens:$budget, visible_summary_valid:true}'
+  done
+)
+```
+
+At the provider, verify that the two requests received `enable_thinking=false` and `enable_thinking=true` respectively, and that only the second received the top-level budget of 128. Record the reported prompt, completion and reasoning token counts when available. The normalized manager reply exposes the visible answer. Missing reasoning usage is unknown.
+
 ### Check the chat token budget
 
 Send the intended completion body to `POST /v1/chat/token-count`, including the full profile ID, messages and any output schema or completion cap. The response contains `model`, `input_tokens`, `max_input_tokens`, `max_completion_tokens` and `exact`. A successful response can report input above the budget. Clients can reduce the context and count again before generating.

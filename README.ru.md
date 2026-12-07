@@ -79,6 +79,55 @@ curl -sS http://127.0.0.1:8317/v1/embeddings -H 'Content-Type: application/json'
 
 Для диалогового профиля vLLM задайте `max_completion_tokens` положительным целым числом прямо в записи профиля в `models.json`, например `"max_completion_tokens": 2048`. Метод `GET /v1/models` возвращает настроенный потолок. Клиенты могут запросить меньший лимит. Если в запросе лимит пропущен или превышает потолок, менеджер передаст в vLLM значение потолка. Профили без настроенного потолка по-прежнему принимают лимит до 16384. Если клиент пропускает лимит, менеджер также не передаёт его в запросе к vLLM. Изменение потолка сохраняет ID профиля. vLLM применяет собственные ограничения с учётом оставшегося места в контексте и настроек генерации модели.
 
+### Настройка бюджета рассуждений vLLM
+
+Укажите в диалоговом профиле в `models.json` параметры, которые поддерживают развёрнутые модель, шаблон и версия vLLM. В примере профиль разрешает до 128 токенов рассуждений при общем лимите ответа 1024 токена и по умолчанию отключает рассуждения. Подставьте имя обслуживаемой модели и ревизию своего развёртывания. Включайте числовой бюджет после проверки, что среда распознаёт границы рассуждений для выбранного парсера. [Бюджет рассуждений в vLLM 0.28.0](https://docs.vllm.ai/en/v0.28.0/features/reasoning_outputs/#thinking-budget-control)
+
+```json
+{
+  "name": "nemotron-chat",
+  "provider": "vllm",
+  "base_url": "http://localhost:8000/v1",
+  "model": "nemotron-serving-name",
+  "revision": "deployment-1",
+  "role": "chat",
+  "max_completion_tokens": 1024,
+  "reasoning": { "max_thinking_token_budget": 128, "default_thinking_token_budget": 0 }
+}
+```
+
+Метод `GET /v1/models` возвращает тот же объект `reasoning`. Если объекта нет, клиенты должны пропускать поле `thinking_token_budget`. Пустой объект разрешает отключить рассуждения. Положительное значение `max_thinking_token_budget` также разрешает задавать числовой бюджет. Значением по умолчанию может быть ноль или положительное целое число в пределах потолка. Изменение политики сохраняет ID профиля.
+
+| Поле `thinking_token_budget` в запросе | Действие менеджера |
+| --- | --- |
+| Пропущено | Применяет значение по умолчанию, затем потолок, затем настройки самой модели. Если известен итоговый лимит ответа, уменьшает унаследованный числовой бюджет до этого лимита минус один. |
+| `0` | Передаёт `chat_template_kwargs.enable_thinking=false` и пропускает числовой бюджет в запросе к vLLM. |
+| Положительное целое | Передаёт `chat_template_kwargs.enable_thinking=true` и поле `thinking_token_budget` на верхнем уровне. Значение должно укладываться в потолок рассуждений и оставлять хотя бы один токен для видимого ответа, если известен общий лимит. |
+
+Для неподдерживаемого значения или выхода за диапазон менеджер возвращает HTTP 400 до запуска генерации. Для профиля без политики рассуждений пропуск поля сохраняет прежний запрос к провайдеру.
+
+Чтобы явно проверить развёртывание Nemotron 3.5 Lightning, задайте в `PROFILE_ID` полный ID профиля из инвентаря и запустите пример в Bash с `jq`. Оба запроса используют одно и то же синтетическое требование и строгую схему краткого описания.
+
+```bash
+(
+  set -e -o pipefail
+  for budget in 0 128; do
+    jq -nc --arg model "${PROFILE_ID:?Set PROFILE_ID}" --argjson budget "$budget" '{
+      model: $model, max_completion_tokens: 1024, thinking_token_budget: $budget,
+      messages: [{role:"user", content:"Summarize in one sentence: A project owner can export approved requirements as CSV."}],
+      response_format: {type:"json_schema", json_schema:{name:"summary", strict:true,
+        schema:{type:"object", properties:{summary:{type:"string"}}, required:["summary"], additionalProperties:false}}}
+    }' | curl -fsS "${MANAGER_URL:-http://127.0.0.1:8317}/v1/chat/completions" \
+      -H 'Content-Type: application/json' --data-binary @- |
+      jq -e --argjson budget "$budget" '.choices[0] | select(.finish_reason == "stop") |
+        .message.content | fromjson | select(keys == ["summary"] and (.summary | type == "string" and test("\\S"))) |
+        {requested_thinking_tokens:$budget, visible_summary_valid:true}'
+  done
+)
+```
+
+На стороне провайдера проверьте, что первый запрос получил `enable_thinking=false`, второй получил `enable_thinking=true` и только во втором есть числовой бюджет 128 на верхнем уровне. Запишите число входных токенов, токенов ответа и токенов рассуждений, если провайдер их сообщил. Нормализованный ответ менеджера содержит видимый текст. Когда данных о токенах рассуждений нет, их число неизвестно.
+
 ### Проверить лимит токенов чата
 
 Отправьте в `POST /v1/chat/token-count` тело предполагаемого запроса на генерацию с полным ID профиля, сообщениями, схемой ответа и лимитом ответа, если они заданы. В ответе возвращаются `model`, `input_tokens`, `max_input_tokens`, `max_completion_tokens` и `exact`. Подсчёт может пройти успешно, даже если вход превышает лимит. Перед генерацией клиент может сократить контекст и повторить подсчёт.

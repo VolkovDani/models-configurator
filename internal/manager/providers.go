@@ -141,8 +141,16 @@ func (p provider) chat(ctx context.Context, in chatRequestBody) (any, error) {
 	id := in.Model
 	in.Model = p.model.Model
 	if p.model.Provider == "openai-compatible" || p.model.Provider == VLLMProvider {
-		if limit := p.model.MaxCompletionTokens; limit != nil && (in.MaxCompletionTokens == nil || *in.MaxCompletionTokens > *limit) {
-			in.MaxCompletionTokens = limit
+		body := struct {
+			chatRequestBody
+			ChatTemplateKwargs  map[string]bool `json:"chat_template_kwargs,omitempty"`
+			ThinkingTokenBudget *int            `json:"thinking_token_budget,omitempty"`
+		}{chatRequestBody: in}
+		if budget := in.thinkingBudget; budget != nil {
+			body.ChatTemplateKwargs = map[string]bool{"enable_thinking": *budget > 0}
+			if *budget > 0 {
+				body.ThinkingTokenBudget = budget
+			}
 		}
 		var resp struct {
 			Model   string          `json:"model"`
@@ -152,7 +160,7 @@ func (p provider) chat(ctx context.Context, in chatRequestBody) (any, error) {
 				Message      outputMessage `json:"message"`
 			} `json:"choices"`
 		}
-		if err := p.request(ctx, "POST", "/chat/completions", in, &resp); err != nil {
+		if err := p.request(ctx, "POST", "/chat/completions", body, &resp); err != nil {
 			return nil, err
 		}
 		if (resp.Model != "" && resp.Model != in.Model && resp.Model != p.model.Revision) || len(resp.Choices) != 1 {

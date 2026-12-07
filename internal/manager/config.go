@@ -32,11 +32,12 @@ type Model struct {
 	KeyEnv              string              `json:"key_env,omitempty"`
 	OllamaChat          *OllamaChatSettings `json:"ollama_chat,omitempty"`
 	MaxCompletionTokens *int                `json:"max_completion_tokens,omitempty"`
+	Reasoning           *ReasoningPolicy    `json:"reasoning,omitempty"`
 }
 
 // ID includes the adapter contract version, so a semantic change to inference
 // can invalidate stored profiles even when the weights stay the same. A vLLM
-// completion ceiling is a deployment limit that can change within a profile.
+// completion ceiling and reasoning policy are deployment settings within a profile.
 func (m Model) ID() string {
 	fields := []any{"models-configurator-v1", m.Provider, strings.TrimRight(m.BaseURL, "/"), m.Model, m.Role, strings.TrimPrefix(m.Digest, "sha256:"), m.Revision}
 	if m.OllamaChat != nil {
@@ -123,6 +124,14 @@ func (m Model) validate() error {
 		}
 		if *limit < 1 {
 			return errors.New("max_completion_tokens must be positive")
+		}
+	}
+	if policy := m.Reasoning; policy != nil {
+		if m.Provider != VLLMProvider || m.Role != "chat" {
+			return errors.New("reasoning requires a vLLM chat profile")
+		}
+		if err := policy.validate(); err != nil {
+			return err
 		}
 	}
 	if m.Role == "decision" && m.Provider != "ollama" && m.Provider != VLLMProvider {
