@@ -21,7 +21,7 @@ try {
       'build',
       './src/chart.tsx',
       '--target=browser',
-      '--format=esm',
+      '--format=iife',
       '--production',
       '--banner=/*! Third-party licenses: /history-chart-licenses.txt */',
       `--outfile=${bundle}`,

@@ -6,7 +6,7 @@
 <title>{{.Label "history_title"}} · Models Configurator</title>
 {{template "theme-head" .PanelRoot}}
 <script src="{{.PanelRoot}}history.js" defer></script>
-{{if .Calls}}<script src="{{.PanelRoot}}history-chart.js" type="module"></script>{{end}}
+{{if .Calls}}<script src="{{.PanelRoot}}history-chart.js" defer></script>{{end}}
 <style>
 body{max-width:76rem;margin:auto;padding:0 clamp(1rem,5vw,4rem) 4rem}
 header,.toolbar{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
