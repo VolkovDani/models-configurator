@@ -58,6 +58,11 @@ func NewWithConcurrency(cfg Config, maxParallel int) (http.Handler, error) {
 }
 
 func NewWithHistory(cfg Config, maxParallel int, record func(history.Call)) (http.Handler, error) {
+	return NewScheduled(cfg, maxParallel, record, "")
+}
+
+// NewScheduled serves inference and queue administration from the same dispatcher.
+func NewScheduled(cfg Config, maxParallel int, record func(history.Call), priorityPath string) (http.Handler, error) {
 	if maxParallel < 1 {
 		return nil, errors.New("inference concurrency must be positive")
 	}
@@ -99,7 +104,12 @@ func NewWithHistory(cfg Config, maxParallel int, record func(history.Call)) (htt
 	}
 	queue := newDispatcher(maxParallel)
 	queue.record = record
+	if err := queue.loadPolicy(priorityPath); err != nil {
+		return nil, err
+	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/queue", queue.dashboard)
+	mux.HandleFunc("PUT /api/queue/priorities", queue.updatePriorities)
 	mux.HandleFunc("GET /v1/models", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"object": "list", "data": entries})
 	})
@@ -220,10 +230,26 @@ func lookupProvider(w http.ResponseWriter, models map[string]provider, id, role 
 }
 
 func (d *dispatcher) run(w http.ResponseWriter, r *http.Request, p provider, operation string, invoke func(context.Context) (any, error)) {
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-	defer cancel()
-	if err := d.acquire(ctx, p.socket); err != nil {
+	info, ok := metadata(r, p.model.Name, operation)
+	if !ok {
+		fail(w, 400, "invalid scheduling metadata")
+		return
+	}
+	job := &waiter{socket: p.socket, modelID: p.model.ID(), info: info}
+	waitCtx, stop := context.WithTimeout(r.Context(), 2*time.Minute)
+	admission := d.admit(waitCtx, job)
+	stop()
+	if err := admission; err != nil {
+		if !job.queued.IsZero() {
+			outcome := "failed"
+			if errors.Is(err, context.Canceled) {
+				outcome = "canceled"
+			}
+			d.observe(sample{category: info.Category, wait: time.Since(job.queued).Milliseconds(), duration: -1, outcome: outcome})
+		}
 		switch {
+		case errors.Is(err, errGroupConflict):
+			fail(w, http.StatusConflict, errGroupConflict.Error())
 		case errors.Is(err, errQueueFull):
 			fail(w, http.StatusTooManyRequests, errQueueFull.Error())
 		case errors.Is(err, context.DeadlineExceeded):
@@ -238,9 +264,12 @@ func (d *dispatcher) run(w http.ResponseWriter, r *http.Request, p provider, ope
 		}
 		return
 	}
-	started := time.Now()
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	started := job.started
+	waitMS := started.Sub(job.queued).Milliseconds()
 	result, err := func() (any, error) {
-		defer d.release(p.socket)
+		defer d.finish(job)
 		return invoke(ctx)
 	}()
 	duration := time.Since(started)
@@ -263,14 +292,23 @@ func (d *dispatcher) run(w http.ResponseWriter, r *http.Request, p provider, ope
 		}
 		body = codedErrorBody("model provider failed", failure)
 	}
+	outcome := inferenceOutcome(ctx, code, result, err)
+	if err != nil {
+		usage = tokenUsage{}
+	}
+	metric := sample{category: info.Category, wait: waitMS, duration: duration.Milliseconds(), outcome: outcome}
+	if usage.input != nil {
+		metric.input = *usage.input
+	}
+	if usage.output != nil {
+		metric.output = *usage.output
+	}
+	d.observe(metric)
 	if d.record != nil && operation != tokenCountOperation {
-		if err != nil {
-			usage = tokenUsage{}
-		}
 		d.record(history.Call{
 			ModelID: p.model.ID(), Profile: p.model.Name, Provider: p.model.Provider,
 			Operation: operation, StartedAt: started.UTC(), DurationMS: duration.Milliseconds(),
-			Status: code, Outcome: inferenceOutcome(ctx, code, result, err),
+			Status: code, Outcome: outcome, Category: info.Category, Group: info.Group, Source: info.Source, Priority: job.info.Priority, WaitMS: waitMS,
 			InputTokens: usage.input, OutputTokens: usage.output,
 		})
 	}

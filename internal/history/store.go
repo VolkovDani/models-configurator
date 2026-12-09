@@ -18,6 +18,11 @@ import (
 const retention = 10_000
 
 type Call struct {
+	Category     string    `json:"category,omitempty"`
+	Group        string    `json:"group,omitempty"`
+	Source       string    `json:"source,omitempty"`
+	Priority     int       `json:"priority,omitempty"`
+	WaitMS       int64     `json:"wait_ms,omitempty"`
 	ID           uint64    `json:"id"`
 	ModelID      string    `json:"model_id"`
 	Profile      string    `json:"profile"`

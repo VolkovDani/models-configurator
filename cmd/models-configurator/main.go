@@ -54,7 +54,7 @@ func main() {
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       20 * time.Second,
-		WriteTimeout:      150 * time.Second,
+		WriteTimeout:      270 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    64 << 10,
 	}
@@ -156,19 +156,22 @@ func service(cfg manager.Config) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open model call history: %w", err)
 	}
-	api, err := manager.NewWithHistory(active, settings.MaxParallel, func(call history.Call) {
+	api, err := manager.NewScheduled(active, settings.MaxParallel, func(call history.Call) {
 		if err := calls.Record(call); err != nil {
 			log.Printf("Record model call history: %v", err)
 		}
-	})
+	}, historyPath()+".priorities.json")
 	if err != nil {
 		return nil, err
 	}
 	mux := http.NewServeMux()
+	mux.Handle("/api/queue", api)
+	mux.Handle("/api/queue/priorities", api)
 	mux.Handle("/v1/", api)
 	apidocs.Register(mux, panelRoot)
 	status.RegisterTheme(mux)
 	status.RegisterHistory(mux, calls, panelRoot)
+	status.RegisterQueue(mux, panelRoot)
 	status.RegisterSettings(mux, cfg, settings, panelRoot)
 	mux.Handle("/", status.New(active, panelRoot))
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))

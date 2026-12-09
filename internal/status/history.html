@@ -57,6 +57,7 @@ form{margin-top:1rem}
 <h1>{{.Label "history_title"}}</h1>
 <div class="toolbar">
 <a href="{{.PanelRoot}}?lang={{.Lang}}">{{.Label "title"}}</a>
+<a href="{{.PanelRoot}}queue?lang={{.Lang}}">{{.Label "queue_title"}}</a>
 <a href="{{.PanelRoot}}history?lang={{.Lang}}">{{if .OlderPage}}{{.Label "history_latest"}}{{else}}{{.Label "refresh"}}{{end}}</a>
 </div>
 {{if .Calls}}
@@ -70,6 +71,7 @@ form{margin-top:1rem}
 <th scope="col">{{.Label "history_time"}}</th>
 <th scope="col">{{.Label "history_profile"}}</th>
 <th scope="col">{{.Label "history_operation"}}</th>
+<th scope="col">{{.Label "queue_category"}}</th>
 <th scope="col">{{.Label "history_outcome"}}</th>
 <th scope="col">{{.Label "history_duration"}}</th>
 <th scope="col">{{.Label "history_input_tokens"}}</th>
@@ -81,6 +83,12 @@ form{margin-top:1rem}
 <td><time datetime="{{.StartedAt.Format "2006-01-02T15:04:05.999999999Z07:00"}}">{{.StartedAt.Format "2006-01-02 15:04:05"}}</time></td>
 <th scope="row">{{.Profile}}<small>{{$.Label .Provider}}</small><details><summary>{{$.Label "id"}}</summary><code>{{.ModelID}}</code></details></th>
 <td data-operation-label>{{$.Label .Operation}}</td>
+<td>{{if .Priority}}
+{{or ($.Label (printf "category_%s" .Category)) ($.Label .Category) .Category}}
+<small>{{$.Label "queue_priority"}} {{.Priority}} · {{$.Label "queue_wait"}} {{.WaitMS}} {{$.Label "history_ms"}}</small>
+{{if .Source}}<small>{{.Source}}</small>{{end}}
+{{if .Group}}<details><summary>{{$.Label "queue_group"}}</summary><code>{{.Group}}</code></details>{{end}}
+{{else}}—{{end}}</td>
 <td class="{{.Outcome}}">{{$.Label .Outcome}} <small>HTTP {{.Status}}</small></td>
 <td class="number">{{.DurationMS}} {{$.Label "history_ms"}}</td>
 <td class="number">{{if .InputTokens}}{{.InputTokens}}{{else}}—{{end}}</td>

@@ -3,7 +3,7 @@
   "info": {
     "title": "Models Configurator API",
     "version": "v1",
-    "description": "HTTP API for trusted applications on the same host or attached to the `models-configurator-clients` Docker network. Start with GET /v1/models and use its full profile ID as `model` in inference requests. Inference and chat token counting share a queue. The two-minute request deadline includes time spent waiting in the queue."
+    "description": "HTTP API for trusted applications on the same host or attached to the `models-configurator-clients` Docker network. Start with GET /v1/models and use its full profile ID as `model` in inference requests. Inference and chat token counting share a queue. Queue wait and provider execution have separate two-minute limits. Embeddings have priority 100. Other requests age by one point per second up to 99. The first request pins a group to a profile until one hour of inactivity or a manager restart."
   },
   "servers": [{ "url": "./" }],
   "tags": [
@@ -54,6 +54,12 @@
     },
     "/v1/chat/completions": {
       "post": {
+        "parameters": [
+          { "$ref": "#/components/parameters/Category" },
+          { "$ref": "#/components/parameters/Group" },
+          { "$ref": "#/components/parameters/Source" },
+          { "$ref": "#/components/parameters/Priority" }
+        ],
         "tags": ["Inference"],
         "operationId": "createChatCompletion",
         "summary": "Generate a chat completion",
@@ -114,7 +120,7 @@
           "404": { "$ref": "#/components/responses/UnknownProfile" },
           "408": { "$ref": "#/components/responses/Canceled" },
           "409": {
-            "description": "OpenVINO NPU profile changed. Error code PROFILE_CHANGED.",
+            "description": "Group profile mismatch, or OpenVINO NPU profile changed (PROFILE_CHANGED).",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
           },
           "413": { "$ref": "#/components/responses/BodyTooLarge" },
@@ -130,6 +136,12 @@
     },
     "/v1/chat/token-count": {
       "post": {
+        "parameters": [
+          { "$ref": "#/components/parameters/Category" },
+          { "$ref": "#/components/parameters/Group" },
+          { "$ref": "#/components/parameters/Source" },
+          { "$ref": "#/components/parameters/Priority" }
+        ],
         "tags": ["Inference"],
         "operationId": "countChatTokens",
         "summary": "Count chat input tokens and get the applicable limits",
@@ -169,7 +181,7 @@
           "404": { "$ref": "#/components/responses/UnknownProfile" },
           "408": { "$ref": "#/components/responses/Canceled" },
           "409": {
-            "description": "OpenVINO NPU profile changed. Error code PROFILE_CHANGED.",
+            "description": "Group profile mismatch, or OpenVINO NPU profile changed (PROFILE_CHANGED).",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
           },
           "413": {
@@ -192,6 +204,12 @@
     },
     "/v1/embeddings": {
       "post": {
+        "parameters": [
+          { "$ref": "#/components/parameters/Category" },
+          { "$ref": "#/components/parameters/Group" },
+          { "$ref": "#/components/parameters/Source" },
+          { "$ref": "#/components/parameters/Priority" }
+        ],
         "tags": ["Inference"],
         "operationId": "createEmbeddings",
         "summary": "Create dense embeddings",
@@ -238,6 +256,12 @@
     },
     "/v1/decisions": {
       "post": {
+        "parameters": [
+          { "$ref": "#/components/parameters/Category" },
+          { "$ref": "#/components/parameters/Group" },
+          { "$ref": "#/components/parameters/Source" },
+          { "$ref": "#/components/parameters/Priority" }
+        ],
         "tags": ["Inference"],
         "operationId": "createDecision",
         "summary": "Score choices with a local decision model",
@@ -300,6 +324,7 @@
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/UnknownProfile" },
           "408": { "$ref": "#/components/responses/Canceled" },
+          "409": { "description": "Request group is pinned to a different profile." },
           "413": { "$ref": "#/components/responses/BodyTooLarge" },
           "429": { "$ref": "#/components/responses/QueueFull" },
           "502": { "$ref": "#/components/responses/ProviderFailure" },
@@ -309,6 +334,12 @@
     },
     "/v1/bge-m3/encode": {
       "post": {
+        "parameters": [
+          { "$ref": "#/components/parameters/Category" },
+          { "$ref": "#/components/parameters/Group" },
+          { "$ref": "#/components/parameters/Source" },
+          { "$ref": "#/components/parameters/Priority" }
+        ],
         "tags": ["Inference"],
         "operationId": "encodeBGEM3",
         "summary": "Encode BGE-M3 representations (experimental)",
@@ -377,6 +408,28 @@
     }
   },
   "components": {
+    "parameters": {
+      "Category": {
+        "name": "X-Request-Category", "in": "header",
+        "description": "Operation category from GET /api/queue. Must match the model role. The manager applies the configured priority.",
+        "schema": { "type": "string" }
+      },
+      "Group": {
+        "name": "X-Request-Group", "in": "header",
+        "description": "Opaque random group ID shared by all batches and retries using one profile.",
+        "schema": { "type": "string", "pattern": "^([a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$" }
+      },
+      "Source": {
+        "name": "X-Request-Source", "in": "header",
+        "description": "Application name without user data.",
+        "schema": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$" }
+      },
+      "Priority": {
+        "name": "X-Request-Priority", "in": "header",
+        "description": "Optional override for uncategorized requests only. 100 is exclusive to embeddings.",
+        "schema": { "type": "integer", "minimum": 1, "maximum": 100 }
+      }
+    },
     "schemas": {
       "ProfileId": {
         "type": "string",
@@ -823,7 +876,7 @@
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
       },
       "QueueFull": {
-        "description": "The inference queue already contains 128 waiting requests.",
+        "description": "The admission limit for this priority or the group registry has been reached.",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
       },
       "ChatProviderFailure": {
@@ -844,7 +897,7 @@
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
       },
       "BGEConflict": {
-        "description": "The OpenVINO BGE-M3 worker profile or device changed.",
+        "description": "Group profile mismatch, or the OpenVINO BGE-M3 worker profile or device changed.",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
       },
       "BGEInputTooLarge": {
