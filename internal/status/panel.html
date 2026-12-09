@@ -29,7 +29,7 @@ details code{display:block;margin-top:.6rem}
 {{template "theme-picker" .}}
 </header>
 <main><h1>{{.Label "title"}}</h1>
-<div class="toolbar"><span>{{.Label "checked"}} · <time datetime="{{.Timestamp}}">{{.Timestamp}}</time></span><nav><a href="{{.PanelRoot}}settings?lang={{.Lang}}">{{.Label "settings_title"}}</a><a href="{{.PanelRoot}}history?lang={{.Lang}}">{{.Label "history_title"}}</a><a href="{{.PanelRoot}}?lang={{.Lang}}">{{.Label "refresh"}}</a></nav></div>
+<div class="toolbar"><span>{{.Label "checked"}} · <time datetime="{{.Timestamp}}">{{.Timestamp}}</time></span><nav><a href="{{.PanelRoot}}settings?lang={{.Lang}}">{{.Label "settings_title"}}</a><a href="{{.PanelRoot}}queue?lang={{.Lang}}">{{.Label "queue_title"}}</a><a href="{{.PanelRoot}}history?lang={{.Lang}}">{{.Label "history_title"}}</a><a href="{{.PanelRoot}}?lang={{.Lang}}">{{.Label "refresh"}}</a></nav></div>
 <section aria-label="{{.Label "title"}}">{{range .Models}}
 <article><div class="model-header"><h2>{{.Name}}</h2><span class="{{.Reachability}}">{{$.Label .Reachability}}</span></div>
 <dl>

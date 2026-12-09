@@ -121,3 +121,22 @@ func TestHistoryChartMarkup(t *testing.T) {
 		t.Fatal("local third-party license notices are missing")
 	}
 }
+
+func TestHistoryIncludesSchedulingDetails(t *testing.T) {
+	store, err := history.Open(filepath.Join(t.TempDir(), "history.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Record(history.Call{Operation: "chat", Category: "process_graph", Group: "1234567890abcdef1234567890abcdef", Source: "project-creator", Priority: 61, WaitMS: 1345}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	RegisterHistory(mux, store, "")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/history?lang=en", nil))
+	for _, want := range []string{"Process graph", "project-creator", "1234567890abcdef1234567890abcdef", "1345 ms", "61"} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+}

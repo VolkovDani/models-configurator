@@ -55,7 +55,7 @@ func requestLogMethod(method string) string {
 
 func requestLogRoute(path string) string {
 	switch path {
-	case "/", "/status", "/settings", "/settings/npu", "/history", "/history.json",
+	case "/", "/queue", "/queue.js", "/api/queue", "/api/queue/priorities", "/status", "/settings", "/settings/npu", "/history", "/history.json",
 		"/history.js", "/history-chart.js", "/history-chart-licenses.txt", "/theme.css", "/theme.js",
 		"/docs", "/openapi.json", "/v1/models", "/v1/chat/completions", "/v1/chat/token-count",
 		"/v1/embeddings", "/v1/decisions", "/v1/bge-m3/encode":

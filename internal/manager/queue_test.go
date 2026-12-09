@@ -135,7 +135,7 @@ func TestInferenceQueueOverflowTimeoutAndRelease(t *testing.T) {
 			return w.Code
 		}
 		done := make(chan int, 128)
-		for range 128 {
+		for range maxWaiting - 8 {
 			go func() { done <- call(ctx) }()
 		}
 		synctest.Wait()
@@ -143,7 +143,7 @@ func TestInferenceQueueOverflowTimeoutAndRelease(t *testing.T) {
 			t.Fatalf("overflow: got %d", got)
 		}
 		cancel()
-		for range 128 {
+		for range maxWaiting - 8 {
 			if got := <-done; got != http.StatusRequestTimeout {
 				t.Fatalf("canceled: got %d", got)
 			}
@@ -283,7 +283,7 @@ func TestNPUQueueAliasesAllowConcurrentEmbeddings(t *testing.T) {
 	}
 }
 
-func TestInferenceDeadlineIncludesQueueWait(t *testing.T) {
+func TestInferenceDeadlineStartsAfterQueueWait(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		q := newDispatcher(1)
 		if err := q.acquire(t.Context(), ""); err != nil {
@@ -302,7 +302,7 @@ func TestInferenceDeadlineIncludesQueueWait(t *testing.T) {
 		synctest.Wait()
 		time.Sleep(90 * time.Second)
 		q.release("")
-		if remaining := <-done; remaining != 30*time.Second {
+		if remaining := <-done; remaining != 2*time.Minute {
 			t.Fatalf("remaining provider budget: %s", remaining)
 		}
 	})
@@ -340,4 +340,23 @@ func TestDispatcherReturnsSlotGrantedDuringCancellation(t *testing.T) {
 		}
 		q.release("socket")
 	})
+}
+
+// Occupy a resource without involving an HTTP handler.
+func (d *dispatcher) acquire(ctx context.Context, socket string) error {
+	return d.admit(ctx, &waiter{socket: socket, info: requestInfo{Category: "chat"}})
+}
+func (d *dispatcher) release(socket string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.releaseLocked(socket)
+}
+func (d *dispatcher) releaseLocked(socket string) {
+	for _, w := range d.running {
+		if w.socket == socket {
+			d.finishLocked(w)
+			return
+		}
+	}
+	panic("resource not reserved")
 }

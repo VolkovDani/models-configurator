@@ -174,7 +174,7 @@ Send the intended completion body to `POST /v1/chat/token-count`, including the 
 
 The server writes one JSON `http_request` event to standard error for each HTTP request that reaches the handler. Each event includes `service`, `method`, `route`, `status`, `duration_ms` and `request_id`. `route` uses a fixed endpoint name or `unmatched`. Local access denials add a `reason` code of `untrusted_host`, `duplicate_origin`, `origin_mismatch` or `invalid_fetch_site`. An interrupted handler records `handler_aborted` with status `0` if it sent no status. The event contains request metadata only.
 
-For an HTTP 502 on a non-NPU chat profile, the request log includes a diagnostic `reason` and the numeric `upstream_status` when available. For example, the response code `OUTPUT_TOKEN_LIMIT` has the log reason `completion_limit_before_answer` when the provider reached its length limit before returning assistant content. Provider responses are omitted from the log.
+For an HTTP 502 on a non-NPU chat profile, the request log includes a diagnostic `reason` and the numeric `upstream_status` when available. For example, the response code `OUTPUT_TOKEN_LIMIT` has the log reason `completion_limit_before_answer` when the provider reached its length limit before returning assistant content. Provider responses are omitted from the log. The reasons `request_canceled`, `upstream_timeout` and `upstream_transport_error` distinguish cancellation, timeouts and other transport failures.
 
 Use the server-generated `X-Request-ID` response header to find the corresponding log entry. With Compose, view these events with `docker compose logs models-configurator`.
 
@@ -214,7 +214,17 @@ The manager runs one inference or token count request at a time by default. To a
 MODELS_MAX_PARALLEL_REQUESTS=2
 ```
 
-Choose a positive integer that your hardware and providers can sustain. Each OpenVINO runtime socket serves one request at a time even if several profiles point to it. A request for a free runtime can proceed while another waits for its socket. Up to 128 requests may wait in each manager process. A full queue returns HTTP 429. Waiting counts toward the two-minute request deadline, and disconnecting while queued removes the request.
+Choose a positive integer that your hardware and providers can sustain. Each OpenVINO runtime socket serves one request at a time even if several profiles point to it. A request for a free runtime can proceed while another waits for its socket. Queue wait and provider execution each have a two-minute limit. A shorter caller deadline still applies. Disconnecting cancels queued work.
+
+### Scheduling and groups
+
+Open **Request queue** at [`/queue`](http://127.0.0.1:8317/queue) to see running and waiting requests. The operator can change category priorities for new calls without a restart. The manager stores them in a separate file named by appending `.priorities.json` to the history path. The file must be writable by the service. The panel reads `GET /api/queue` and saves the full `priorities` map as JSON with `PUT /api/queue/priorities`.
+
+- Embeddings and BGE encoding always have priority 100. Other categories start at 1–99 and gain one point per second of waiting, up to 99. A steady stream of embeddings may delay other work. Running calls are never preempted. The highest eligible score wins, with ties in arrival order.
+- Up to 128 requests can wait. At 120 waiting, only priorities 80 and above are admitted. At 126, only embeddings can join. Capacity errors return HTTP 429.
+- Send `X-Request-Category` from the panel's category list for the corresponding model role and optionally `X-Request-Source`, for example `project-creator`. Without a category the role default applies and `X-Request-Priority` can override it for non-embedding calls. Keep all metadata free of user content.
+- For a multi-call operation, select the full model ID once. Send it in every body with the same random `X-Request-Group` (32 lowercase hex characters or a lowercase UUID), including retries, token probes and split batches. A different profile returns HTTP 409. Each manager retains up to 16,384 bindings for one hour after the last call or until restart. The caller must retain the original profile throughout the operation, including across restarts. Other groups can run between batches.
+- Statistics cover the last 10,000 calls since startup, including token probes. Queue failures count toward waiting time only. Token totals include reported counts. History records dispatched inference separately, including category, group, source, effective priority and wait time.
 
 ## Intel NPU
 

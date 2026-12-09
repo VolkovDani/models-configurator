@@ -178,6 +178,12 @@ func chatFailureDetails(err error) (chatFailureCode, string, int) {
 	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timeout) && timeout.Timeout()) {
 		providerCode = "TIMEOUT"
 	}
+	if errors.Is(err, context.Canceled) {
+		return providerCode, "request_canceled", 0
+	}
+	if providerCode == "TIMEOUT" {
+		return providerCode, "upstream_timeout", 0
+	}
 	var transport *url.Error
 	if errors.As(err, &transport) {
 		return providerCode, "upstream_transport_error", 0
